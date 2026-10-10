@@ -60,7 +60,7 @@ function(generate_coverage_report)
             VERBATIM
         )
 
-        # Generage the HTML report, dependent on coverage data
+        # Generate the HTML report, dependent on coverage data
         add_custom_command(OUTPUT ${COVERAGE_REPORT_FILE}
             COMMAND ${CMAKE_COMMAND} -E remove_directory "${COVERAGE_REPORT_DIR}"
             COMMAND ${CMAKE_COMMAND} -E make_directory "${COVERAGE_REPORT_DIR}"
