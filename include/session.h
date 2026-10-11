@@ -3,6 +3,7 @@
 #define SESSION_H
 
 #include <cstdlib>
+#include <string>
 #include <boost/asio.hpp>
 
 
@@ -20,7 +21,10 @@ class session {
         void handle_write(const boost::system::error_code& error);
         tcp::socket socket_;
         enum {max_length=1024};
+        enum {max_header_length=8 * 1024};
         char data_[max_length];
+        std::string request_;
+        std::string response_;
 
 };
 

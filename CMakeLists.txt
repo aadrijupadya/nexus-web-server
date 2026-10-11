@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.10.0)
 project(git-good)
+set(CMAKE_CXX_STANDARD 14)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # Make sure developers do not run cmake in the main project directory, to keep
 # build artifacts from becoming clutter
