@@ -16,16 +16,16 @@ RUN ctest --output-on-failure
 # Define deploy stage
 FROM ubuntu:noble AS deploy
 
-# TODO(!): Copy server output binary to "."
-# COPY --from=builder /usr/src/project/build/bin/example_server .
+WORKDIR /usr/src/project
 
-# TODO(!): Expose some port(s)
-# EXPOSE 80
+# Copy server output binary to "."
+COPY --from=builder /usr/src/project/build/bin/web_server .
+
+# Expose the port the server listens on
+EXPOSE 80
 
 # Use ENTRYPOINT to specify the binary name
-# TODO(!): Update with real server name
-# ENTRYPOINT ["./example_server"]
+ENTRYPOINT ["./web_server"]
 
-# Use CMD to specify arguments to ENTRYPOINT
-# TODO(!): Update with real server args
-# CMD [""]
+# Use CMD to specify arguments to ENTRYPOINT (the port)
+CMD ["80"]
