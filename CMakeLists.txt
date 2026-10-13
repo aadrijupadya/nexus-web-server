@@ -36,20 +36,19 @@ message(STATUS "Boost version: ${Boost_VERSION}")
 
 include_directories(include)
 
-# TODO(!): Update name and srcs
-# add_library(example_lib src/example_lib.cc)
+# Nginx config parser (from Assignment 1)
+add_library(config_parser src/config_parser.cc)
 
-# No library needed yet
-add_executable(web_server src/server_main.cc src/server.cc src/session.cc)
-target_link_libraries(web_server Boost::system)
+# Web server
+add_executable(webserver src/server_main.cc src/server.cc src/session.cc)
+target_link_libraries(webserver config_parser Boost::system)
 
-# TODO(!): Update test executable name, srcs, and deps
-# add_executable(example_lib_test tests/example_lib_test.cc)
-# target_link_libraries(example_lib_test example_lib gtest_main)
+# Config parser unit tests
+add_executable(config_parser_test tests/config_parser_test.cc)
+target_link_libraries(config_parser_test config_parser gtest_main)
 
-# TODO(!): Update with test binary
-# gtest_discover_tests(example_lib_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+gtest_discover_tests(config_parser_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
-# TODO(!): Update with target/test targets
+# Optional: code coverage (uncomment when you want coverage reports)
 # include(cmake/CodeCoverageReportConfig.cmake)
-# generate_coverage_report(TARGETS example_server example_lib TESTS example_lib_test)
+# generate_coverage_report(TARGETS webserver config_parser TESTS config_parser_test)
