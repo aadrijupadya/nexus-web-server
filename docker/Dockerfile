@@ -19,13 +19,14 @@ FROM ubuntu:noble AS deploy
 WORKDIR /usr/src/project
 
 # Copy server output binary to "."
-COPY --from=builder /usr/src/project/build/bin/web_server .
+COPY --from=builder /usr/src/project/build/bin/webserver .
+COPY --from=builder /usr/src/project/docker_config .
 
 # Expose the port the server listens on
 EXPOSE 80
 
 # Use ENTRYPOINT to specify the binary name
-ENTRYPOINT ["./web_server"]
+ENTRYPOINT ["./webserver"]
 
-# Use CMD to specify arguments to ENTRYPOINT (the port)
-CMD ["80"]
+# Use CMD to specify arguments to ENTRYPOINT (the config file)
+CMD ["docker_config"]
