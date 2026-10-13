@@ -49,6 +49,11 @@ target_link_libraries(config_parser_test config_parser gtest_main)
 
 gtest_discover_tests(config_parser_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
+# HTTP session tests
+add_executable(session_test tests/session_test.cc src/session.cc)
+target_link_libraries(session_test Boost::system gtest_main)
+gtest_discover_tests(session_test PROPERTIES TIMEOUT 10)
+
 # Optional: code coverage (uncomment when you want coverage reports)
 # include(cmake/CodeCoverageReportConfig.cmake)
 # generate_coverage_report(TARGETS webserver config_parser TESTS config_parser_test)
