@@ -7,15 +7,31 @@
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
-
 #include <cstdlib>
 #include <iostream>
 #include <exception>
 
 #include <boost/asio.hpp>
+#include "config_parser.h"
 #include "server.h"
 
-using boost::asio::ip::tcp;
+// Find "port N;" at any nesting level. Returns -1 if absent.
+static int GetPort(const NginxConfig& config)
+{
+  for (const auto& stmt : config.statements_)
+  {
+    if (stmt->tokens_.size() == 2 && stmt->tokens_[0] == "port")
+    {
+      return std::atoi(stmt->tokens_[1].c_str());
+    }
+    if (stmt->child_block_)
+    {
+      int port = GetPort(*stmt->child_block_);
+      if (port != -1) return port;
+    }
+  }
+  return -1;
+}
 
 int main(int argc, char* argv[])
 {
@@ -23,20 +39,33 @@ int main(int argc, char* argv[])
   {
     if (argc != 2)
     {
-      std::cerr << "Usage: web_server <port>\n";
+      std::cerr << "Usage: webserver <config_file>\n";
+      return 1;
+    }
+
+    NginxConfigParser parser;
+    NginxConfig config;
+    if (!parser.Parse(argv[1], &config))
+    {
+      std::cerr << "Failed to parse config file: " << argv[1] << "\n";
+      return 1;
+    }
+
+    int port = GetPort(config);
+    if (port < 1 || port > 65535)
+    {
+      std::cerr << "Config must set a valid port, e.g. \"port 8080;\"\n";
       return 1;
     }
 
     boost::asio::io_service io_service;
-
-    using namespace std; // For atoi.
-    server s(io_service, atoi(argv[1]));
-
+    server s(io_service, port);
     io_service.run();
   }
   catch (std::exception& e)
   {
     std::cerr << "Exception: " << e.what() << "\n";
+    return 1;
   }
 
   return 0;
