@@ -54,6 +54,11 @@ add_executable(session_test tests/session_test.cc src/session.cc)
 target_link_libraries(session_test Boost::system gtest_main)
 gtest_discover_tests(session_test PROPERTIES TIMEOUT 10)
 
+#HTTP server unit tests
+add_executable(server_test tests/server_test.cc src/server.cc src/session.cc)
+target_link_libraries(server_test Boost::system gtest_main)
+gtest_discover_tests(server_test PROPERTIES TIMEOUT 10)
+
 # Optional: code coverage (uncomment when you want coverage reports)
 # include(cmake/CodeCoverageReportConfig.cmake)
 # generate_coverage_report(TARGETS webserver config_parser TESTS config_parser_test)
