@@ -125,3 +125,32 @@ TEST_F(NginxConfigParserTest, SemicolonOnlyFails) {
 TEST_F(NginxConfigParserTest, DoubleSemicolonFails) {
   EXPECT_FALSE(ParseString("foo bar;;"));
 }
+
+TEST_F(NginxConfigParserTest, SerializesSimpleStatement) {
+  ASSERT_TRUE(ParseString("foo bar;"));
+  EXPECT_EQ(out_config_.ToString(0), "foo bar;\n");
+}
+
+TEST_F(NginxConfigParserTest, SerializesMultipleStatements) {
+  ASSERT_TRUE(ParseString("foo bar; baz qux;"));
+  EXPECT_EQ(out_config_.ToString(0),
+            "foo bar;\nbaz qux;\n");
+}
+
+TEST_F(NginxConfigParserTest, SerializesNestedBlocks) {
+  ASSERT_TRUE(ParseString("server { listen 80; }"));
+  EXPECT_EQ(out_config_.ToString(0),
+            "server {\n"
+            "  listen 80;\n"
+            "}\n");
+}
+
+TEST_F(NginxConfigParserTest, SerializesNestedBlocksWithIndentation) {
+  ASSERT_TRUE(ParseString("http { server { listen 80; } }"));
+  EXPECT_EQ(out_config_.ToString(0),
+            "http {\n"
+            "  server {\n"
+            "    listen 80;\n"
+            "  }\n"
+            "}\n");
+}
