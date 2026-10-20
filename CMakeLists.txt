@@ -39,9 +39,13 @@ include_directories(include)
 # Nginx config parser (from Assignment 1)
 add_library(config_parser src/config_parser.cc)
 
+# Server library (shared by the binary and the unit tests so coverage is measured)
+add_library(server_lib src/server.cc src/session.cc)
+target_link_libraries(server_lib Boost::system)
+
 # Web server
-add_executable(webserver src/server_main.cc src/server.cc src/session.cc)
-target_link_libraries(webserver config_parser Boost::system)
+add_executable(webserver src/server_main.cc)
+target_link_libraries(webserver server_lib config_parser Boost::system)
 
 # Config parser unit tests
 add_executable(config_parser_test tests/config_parser_test.cc)
@@ -50,15 +54,17 @@ target_link_libraries(config_parser_test config_parser gtest_main)
 gtest_discover_tests(config_parser_test WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tests)
 
 # HTTP session tests
-add_executable(session_test tests/session_test.cc src/session.cc)
-target_link_libraries(session_test Boost::system gtest_main)
+add_executable(session_test tests/session_test.cc)
+target_link_libraries(session_test server_lib Boost::system gtest_main)
 gtest_discover_tests(session_test PROPERTIES TIMEOUT 10)
 
 #HTTP server unit tests
-add_executable(server_test tests/server_test.cc src/server.cc src/session.cc)
-target_link_libraries(server_test Boost::system gtest_main)
+add_executable(server_test tests/server_test.cc)
+target_link_libraries(server_test server_lib Boost::system gtest_main)
 gtest_discover_tests(server_test PROPERTIES TIMEOUT 10)
 
-# Optional: code coverage (uncomment when you want coverage reports)
-# include(cmake/CodeCoverageReportConfig.cmake)
-# generate_coverage_report(TARGETS webserver config_parser TESTS config_parser_test)
+# Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
+include(cmake/CodeCoverageReportConfig.cmake)
+generate_coverage_report(
+    TARGETS webserver server_lib config_parser
+    TESTS config_parser_test session_test server_test)
