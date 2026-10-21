@@ -73,3 +73,27 @@ include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
     TARGETS webserver server_lib config_parser
     TESTS config_parser_test session_test server_test)
+
+# Webserver startup validation tests.
+# These exercise error-handling paths in server_main.cc.
+add_test(
+    NAME WebserverMissingArguments
+    COMMAND $<TARGET_FILE:webserver>
+)
+set_tests_properties(WebserverMissingArguments PROPERTIES WILL_FAIL TRUE)
+
+add_test(
+    NAME WebserverMissingConfig
+    COMMAND $<TARGET_FILE:webserver> nonexistent_config_file
+)
+set_tests_properties(WebserverMissingConfig PROPERTIES WILL_FAIL TRUE)
+
+# Create an invalid-port config file at CMake configuration time.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/invalid_port.conf" "port 0;\n")
+
+add_test(
+    NAME WebserverInvalidPort
+    COMMAND $<TARGET_FILE:webserver>
+            "${CMAKE_CURRENT_BINARY_DIR}/invalid_port.conf"
+)
+set_tests_properties(WebserverInvalidPort PROPERTIES WILL_FAIL TRUE)
