@@ -154,3 +154,116 @@ TEST_F(NginxConfigParserTest, SerializesNestedBlocksWithIndentation) {
             "  }\n"
             "}\n");
 }
+
+// Fixture for testing the tokenizer directly through ParseToken.
+class NginxConfigTokenizerTest : public ::testing::Test {
+ protected:
+  void SetInput(const std::string& text) { input_.str(text); }
+
+  // Reads one token and returns its type; the token text goes in value.
+  // ParseToken appends to value, so it is cleared first.
+  NginxConfigParser::TokenType NextToken(std::string* value) {
+    value->clear();
+    return parser_.ParseToken(&input_, value);
+  }
+
+  NginxConfigParser parser_;
+  std::stringstream input_;
+};
+
+TEST_F(NginxConfigTokenizerTest, NormalTokenEndsAtSemicolon) {
+  SetInput("listen;");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "listen");
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_STATEMENT_END);
+  EXPECT_EQ(value, ";");
+}
+
+TEST_F(NginxConfigTokenizerTest, StartBlockToken) {
+  SetInput("{");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_START_BLOCK);
+  EXPECT_EQ(value, "{");
+}
+
+TEST_F(NginxConfigTokenizerTest, EndBlockToken) {
+  SetInput("}");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_END_BLOCK);
+  EXPECT_EQ(value, "}");
+}
+
+TEST_F(NginxConfigTokenizerTest, CommentTokenRunsToEndOfLine) {
+  SetInput("# hello\nfoo;");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_COMMENT);
+  EXPECT_EQ(value, "# hello");
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "foo");
+}
+
+TEST_F(NginxConfigTokenizerTest, DoubleQuotedTokenKeepsQuotes) {
+  SetInput("\"bar baz\";");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "\"bar baz\"");
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_STATEMENT_END);
+}
+
+TEST_F(NginxConfigTokenizerTest, SingleQuotedTokenKeepsQuotes) {
+  SetInput("'bar baz';");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "'bar baz'");
+}
+
+TEST_F(NginxConfigTokenizerTest, EscapedQuoteInsideQuotedToken) {
+  SetInput("\"a\\\"b\";");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "\"a\\\"b\"");
+}
+
+TEST_F(NginxConfigTokenizerTest, UnterminatedQuoteIsError) {
+  SetInput("\"bar");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_ERROR);
+}
+
+TEST_F(NginxConfigTokenizerTest, QuoteFollowedDirectlyByTextIsError) {
+  SetInput("\"bar\"baz;");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_ERROR);
+}
+
+TEST_F(NginxConfigTokenizerTest, EmptyInputIsEof) {
+  SetInput("");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_EOF);
+  EXPECT_EQ(value, "");
+}
+
+TEST_F(NginxConfigTokenizerTest, TokenStreamForSimpleBlock) {
+  SetInput("server { listen 80; }");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "server");
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_START_BLOCK);
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "listen");
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_NORMAL);
+  EXPECT_EQ(value, "80");
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_STATEMENT_END);
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_END_BLOCK);
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_EOF);
+}
+
+TEST_F(NginxConfigTokenizerTest, BareTokenAtEndOfInputIsEof) {
+  // Documenting current behavior: a token with no delimiter after it comes
+  // back as EOF, which is why Parse rejects a missing semicolon.
+  SetInput("foo");
+  std::string value;
+  EXPECT_EQ(NextToken(&value), NginxConfigParser::TOKEN_TYPE_EOF);
+  EXPECT_EQ(value, "foo");
+}

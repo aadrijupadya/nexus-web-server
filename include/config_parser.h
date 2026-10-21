@@ -33,7 +33,6 @@ class NginxConfigParser {
   bool Parse(std::istream* config_file, NginxConfig* config);
   bool Parse(const char* file_name, NginxConfig* config);
 
- private:
   enum TokenType {
     TOKEN_TYPE_START = 0,
     TOKEN_TYPE_NORMAL = 1,
@@ -44,6 +43,12 @@ class NginxConfigParser {
     TOKEN_TYPE_EOF = 6,
     TOKEN_TYPE_ERROR = 7
   };
+
+  // Reads the next token from the input and stores its text in the value
+  // out-param. Public so the tokenizer can be unit tested directly.
+  TokenType ParseToken(std::istream* input, std::string* value);
+
+ private:
   const char* TokenTypeAsString(TokenType type);
 
   enum TokenParserState {
@@ -53,6 +58,4 @@ class NginxConfigParser {
     TOKEN_STATE_TOKEN_TYPE_COMMENT = 3,
     TOKEN_STATE_TOKEN_TYPE_NORMAL = 4
   };
-
-  TokenType ParseToken(std::istream* input, std::string* value);
 };
