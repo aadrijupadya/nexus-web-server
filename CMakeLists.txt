@@ -63,6 +63,11 @@ add_executable(server_test tests/server_test.cc)
 target_link_libraries(server_test server_lib Boost::system gtest_main)
 gtest_discover_tests(server_test PROPERTIES TIMEOUT 10)
 
+# Integration test (starts the real server and checks the echo over a socket)
+add_test(NAME integration_test
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration_test.sh $<TARGET_FILE:webserver>)
+set_tests_properties(integration_test PROPERTIES TIMEOUT 60)
+
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(

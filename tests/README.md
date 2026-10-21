@@ -16,6 +16,17 @@ Coverage includes response status, required headers, exact raw request bytes,
 fragmented requests and delimiters, requests larger than the read buffer,
 the 8 KB header boundary, oversized unfinished headers, and client disconnects.
 
+## Integration test
+
+`integration_test.sh` is registered with CTest as `integration_test` and runs
+as part of the same `ctest` command. It starts the built `webserver` on a
+test port and checks the echo response over a real socket connection. It can
+also be run by itself:
+
+```sh
+tests/integration_test.sh build/bin/webserver
+```
+
 To use the project's Docker development environment from the repository root:
 
 ```sh
