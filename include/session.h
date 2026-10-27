@@ -1,18 +1,19 @@
-
 #ifndef SESSION_H
 #define SESSION_H
 
 #include <cstdlib>
 #include <string>
+#include <memory>
+#include "request_handler.h"
 #include <boost/asio.hpp>
 
-
 using boost::asio::ip::tcp;
-
 
 class session {
     public:
         session(boost::asio::io_service& io_service);
+        session(boost::asio::io_service& io_service,
+                std::shared_ptr<RequestHandler> handler);
         tcp::socket& socket();
 
         void start();
@@ -25,7 +26,7 @@ class session {
         char data_[max_length];
         std::string request_;
         std::string response_;
-
+        std::shared_ptr<RequestHandler> handler_;
 };
 
 #endif

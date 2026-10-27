@@ -1,10 +1,16 @@
-
 #include "session.h"
+#include "echo_handler.h"
 #include <boost/bind.hpp>
 #include <algorithm>
+#include <utility>
 
 session::session(boost::asio::io_service& io_service)
-            : socket_(io_service) {
+    : session(io_service, std::make_shared<EchoHandler>()) {
+}
+
+session::session(boost::asio::io_service& io_service,
+                 std::shared_ptr<RequestHandler> handler)
+    : socket_(io_service), handler_(std::move(handler)) {
 }
 
 tcp::socket& session::socket()
@@ -42,10 +48,7 @@ void session::handle_read(const boost::system::error_code& error,
 
         // Handle one header-only GET per connection, including its delimiter.
         request_.resize(end + 4);
-        response_ = "HTTP/1.1 200 OK\r\n"
-                    "Content-Type: text/plain\r\n"
-                    "Content-Length: " + std::to_string(request_.size()) +
-                    "\r\nConnection: close\r\n\r\n" + request_;
+        response_ = handler_->HandleRequest(request_);
 
         // The response storage must outlive the asynchronous write.
         boost::asio::async_write(socket_, boost::asio::buffer(response_),

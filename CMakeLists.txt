@@ -1,3 +1,4 @@
+
 cmake_minimum_required(VERSION 3.10.0)
 project(git-good)
 set(CMAKE_CXX_STANDARD 14)
@@ -39,9 +40,12 @@ include_directories(include)
 # Nginx config parser (from Assignment 1)
 add_library(config_parser src/config_parser.cc)
 
+# Handler library
+add_library(request_handlers src/echo_handler.cc)
+
 # Server library (shared by the binary and the unit tests so coverage is measured)
 add_library(server_lib src/server.cc src/session.cc)
-target_link_libraries(server_lib Boost::system)
+target_link_libraries(server_lib PUBLIC Boost::system request_handlers)
 
 # Web server
 add_executable(webserver src/server_main.cc)
@@ -62,6 +66,11 @@ gtest_discover_tests(session_test PROPERTIES TIMEOUT 10)
 add_executable(server_test tests/server_test.cc)
 target_link_libraries(server_test server_lib Boost::system gtest_main)
 gtest_discover_tests(server_test PROPERTIES TIMEOUT 10)
+
+# Echo handler unit tests
+add_executable(echo_handler_test tests/echo_handler_test.cc)
+target_link_libraries(echo_handler_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(echo_handler_test)
 
 # Integration test (starts the real server and checks the echo over a socket)
 add_test(NAME integration_test
