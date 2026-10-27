@@ -8,14 +8,16 @@
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
-
+#include <csignal>
 #include <cstdlib>
 #include <iostream>
 #include <exception>
 #include <memory>
 
 #include <boost/asio.hpp>
+#include <boost/log/trivial.hpp>
 #include "config_parser.h"
+#include "logger.h"
 #include "server.h"
 #include "handler_config.h"
 #include "echo_handler.h"
@@ -40,6 +42,10 @@ static int GetPort(const NginxConfig& config)
 
 int main(int argc, char* argv[])
 {
+  // Logging is initialized before anything else so that config parsing
+  // and startup are captured in the log as well as on the console.
+  InitLogging();
+
   try
   {
     if (argc != 2)
@@ -48,17 +54,22 @@ int main(int argc, char* argv[])
       return 1;
     }
 
+    BOOST_LOG_TRIVIAL(info) << "Server starting, config file: " << argv[1];
+
     NginxConfigParser parser;
     NginxConfig config;
     if (!parser.Parse(argv[1], &config))
     {
+      BOOST_LOG_TRIVIAL(error) << "Failed to parse config file: " << argv[1];
       std::cerr << "Failed to parse config file: " << argv[1] << "\n";
       return 1;
     }
+    BOOST_LOG_TRIVIAL(info) << "Config file parsed successfully: " << argv[1];
 
     int port = GetPort(config);
     if (port < 1 || port > 65535)
     {
+      BOOST_LOG_TRIVIAL(error) << "Config must set a valid port, e.g. \"port 8080;\"";
       std::cerr << "Config must set a valid port, e.g. \"port 8080;\"\n";
       return 1;
     }
@@ -83,11 +94,28 @@ int main(int argc, char* argv[])
     }
 
     boost::asio::io_service io_service;
+
+    // Graceful termination: on Ctrl+C (SIGINT) or SIGTERM, log the signal
+    // and stop the io_service so main() can exit cleanly.
+    boost::asio::signal_set signals(io_service, SIGINT, SIGTERM);
+    signals.async_wait(
+        [&io_service](const boost::system::error_code& error, int signal_number) {
+          if (!error)
+          {
+            BOOST_LOG_TRIVIAL(info) << "Received signal " << signal_number
+                                    << ", shutting down";
+            io_service.stop();
+          }
+        });
+
     server s(io_service, port, router);
+    BOOST_LOG_TRIVIAL(info) << "Server listening on port " << port;
     io_service.run();
+    BOOST_LOG_TRIVIAL(info) << "Server stopped";
   }
   catch (std::exception& e)
   {
+    BOOST_LOG_TRIVIAL(error) << "Exception: " << e.what();
     std::cerr << "Exception: " << e.what() << "\n";
     return 1;
   }

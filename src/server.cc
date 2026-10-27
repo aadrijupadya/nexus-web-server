@@ -4,6 +4,7 @@
 #include "echo_handler.h"
 
 #include <boost/bind.hpp>
+#include <boost/log/trivial.hpp>
 #include <memory>
 #include <utility>
 
@@ -47,6 +48,7 @@ void server::handle_accept(session* new_session,
         // Don't retry accepting connections after cancellation.
         if (error != boost::asio::error::operation_aborted)
         {
+            BOOST_LOG_TRIVIAL(warning) << "Accept error: " << error.message();
             start_accept();
         }
     }
