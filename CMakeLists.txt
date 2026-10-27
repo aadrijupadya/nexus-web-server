@@ -32,7 +32,7 @@ add_subdirectory(/usr/src/googletest googletest)
 # Enable Boost
 # Use static libraries so binaries can be deployed without a full boost install
 set(Boost_USE_STATIC_LIBS ON)
-find_package(Boost 1.50 REQUIRED COMPONENTS system)
+find_package(Boost 1.50 REQUIRED COMPONENTS system log log_setup)
 message(STATUS "Boost version: ${Boost_VERSION}")
 
 include_directories(include)
@@ -49,12 +49,13 @@ add_library(request_handlers
 target_link_libraries(request_handlers PUBLIC config_parser)
 
 # Server library (shared by the binary and the unit tests so coverage is measured)
-add_library(server_lib src/server.cc src/session.cc)
-target_link_libraries(server_lib PUBLIC Boost::system request_handlers)
+add_library(server_lib src/server.cc src/session.cc src/logger.cc)
+# Boost::log_setup must come before Boost::log (see Assignment 4 hints).
+target_link_libraries(server_lib PUBLIC Boost::system request_handlers Boost::log_setup Boost::log)
 
 # Web server
 add_executable(webserver src/server_main.cc)
-target_link_libraries(webserver server_lib config_parser Boost::system)
+target_link_libraries(webserver server_lib config_parser Boost::system Boost::log_setup Boost::log)
 
 # Config parser unit tests
 add_executable(config_parser_test tests/config_parser_test.cc)
@@ -86,6 +87,11 @@ add_executable(handler_config_test tests/handler_config_test.cc)
 target_link_libraries(handler_config_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(handler_config_test)
 
+# Logger unit tests
+add_executable(logger_test tests/logger_test.cc)
+target_link_libraries(logger_test server_lib gtest_main)
+gtest_discover_tests(logger_test PROPERTIES TIMEOUT 10)
+
 # Integration test (starts the real server and checks the echo over a socket)
 add_test(NAME integration_test
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/integration_test.sh $<TARGET_FILE:webserver>)
@@ -101,7 +107,7 @@ set_tests_properties(routing_integration_test PROPERTIES TIMEOUT 30)
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
     TARGETS webserver server_lib config_parser request_handlers
-    TESTS config_parser_test session_test server_test echo_handler_test request_router_test handler_config_test)
+    TESTS config_parser_test session_test server_test echo_handler_test request_router_test handler_config_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.
