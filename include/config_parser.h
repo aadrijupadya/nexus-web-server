@@ -1,5 +1,6 @@
 // An nginx config file parser.
-
+#ifndef CONFIG_PARSER_H
+#define CONFIG_PARSER_H
 #include <iostream>
 #include <memory>
 #include <string>
@@ -59,3 +60,4 @@ class NginxConfigParser {
     TOKEN_STATE_TOKEN_TYPE_NORMAL = 4
   };
 };
+#endif  // CONFIG_PARSER_H

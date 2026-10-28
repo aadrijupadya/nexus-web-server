@@ -1,0 +1,80 @@
+#!/bin/bash
+set -euo pipefail
+
+WEBSERVER="$1"
+PORT=19099
+
+CONFIG=$(mktemp)
+LOG=$(mktemp)
+SERVER_PID=""
+
+cleanup() {
+    if [ -n "$SERVER_PID" ]; then
+        kill "$SERVER_PID" 2>/dev/null || true
+        wait "$SERVER_PID" 2>/dev/null || true
+    fi
+    rm -f "$CONFIG" "$LOG"
+}
+trap cleanup EXIT
+
+cat > "$CONFIG" <<CONFIG_EOF
+port $PORT;
+
+location /echo {
+    handler EchoHandler;
+}
+
+location /debug {
+    handler EchoHandler;
+}
+CONFIG_EOF
+
+"$WEBSERVER" "$CONFIG" > "$LOG" 2>&1 &
+SERVER_PID=$!
+
+# Wait until the server accepts connections.
+READY=0
+for i in $(seq 1 50); do
+    if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+        echo "Webserver exited unexpectedly:"
+        cat "$LOG"
+        exit 1
+    fi
+
+    if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$PORT/echo"; then
+        READY=1
+        break
+    fi
+    sleep 0.1
+done
+
+if [ "$READY" -ne 1 ]; then
+    echo "Webserver failed to start:"
+    cat "$LOG"
+    exit 1
+fi
+
+check_status() {
+    local path="$1"
+    local expected="$2"
+    local actual
+
+    actual=$(curl -s --max-time 5 -o /dev/null \
+        -w '%{http_code}' "http://127.0.0.1:$PORT$path")
+
+    if [ "$actual" != "$expected" ]; then
+        echo "FAIL: $path expected $expected, got $actual"
+        cat "$LOG"
+        exit 1
+    fi
+
+    echo "PASS: $path -> $actual"
+}
+
+check_status /echo 200
+check_status /debug 200
+check_status /missing 404
+check_status /echo/hello 200
+check_status /echo2 404
+
+echo "All routing integration checks passed."

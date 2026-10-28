@@ -1,19 +1,24 @@
+
 //
 // async_tcp_echo_server.cpp
 // ~~~~~~~~~~~~~~~~~~~~~~~~~
-//Source: https://www.boost.org/doc/libs/1_66_0/doc/html/boost_asio/example/cpp03/echo/async_tcp_echo_server.cp
+// Source: https://www.boost.org/doc/libs/1_66_0/doc/html/boost_asio/example/cpp03/echo/async_tcp_echo_server.cp
 // Copyright (c) 2003-2017 Christopher M. Kohlhoff (chris at kohlhoff dot com)
 //
 // Distributed under the Boost Software License, Version 1.0. (See accompanying
 // file LICENSE_1_0.txt or copy at http://www.boost.org/LICENSE_1_0.txt)
 //
+
 #include <cstdlib>
 #include <iostream>
 #include <exception>
+#include <memory>
 
 #include <boost/asio.hpp>
 #include "config_parser.h"
 #include "server.h"
+#include "handler_config.h"
+#include "echo_handler.h"
 
 // Find "port N;" at any nesting level. Returns -1 if absent.
 static int GetPort(const NginxConfig& config)
@@ -58,8 +63,27 @@ int main(int argc, char* argv[])
       return 1;
     }
 
+    // Build request handlers from location blocks.
+    auto router = BuildRouter(config);
+
+    // Preserve legacy echo behavior when no locations are configured.
+    bool has_locations = false;
+    for (const auto& stmt : config.statements_)
+    {
+      if (!stmt->tokens_.empty() && stmt->tokens_[0] == "location")
+      {
+        has_locations = true;
+        break;
+      }
+    }
+
+    if (!has_locations)
+    {
+      router->AddRoute("/", std::make_shared<EchoHandler>());
+    }
+
     boost::asio::io_service io_service;
-    server s(io_service, port);
+    server s(io_service, port, router);
     io_service.run();
   }
   catch (std::exception& e)
