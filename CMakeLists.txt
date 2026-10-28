@@ -43,10 +43,12 @@ add_library(config_parser src/config_parser.cc)
 # Handler library
 add_library(request_handlers
     src/echo_handler.cc
+    src/static_file_handler.cc
     src/request_router.cc
     src/handler_config.cc)
 
-target_link_libraries(request_handlers PUBLIC config_parser)
+# Boost::log_setup must come before Boost::log (see Assignment 4 hints).
+target_link_libraries(request_handlers PUBLIC config_parser Boost::log_setup Boost::log)
 
 # Server library (shared by the binary and the unit tests so coverage is measured)
 add_library(server_lib src/server.cc src/session.cc src/logger.cc)
@@ -77,6 +79,12 @@ add_executable(echo_handler_test tests/echo_handler_test.cc)
 target_link_libraries(echo_handler_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(echo_handler_test)
 
+# Static file handler unit tests
+add_executable(static_file_handler_test tests/static_file_handler_test.cc)
+target_link_libraries(static_file_handler_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(static_file_handler_test)
+
+
 # Request router unit tests
 add_executable(request_router_test tests/request_router_test.cc)
 target_link_libraries(request_router_test PRIVATE request_handlers gtest_main)
@@ -103,11 +111,12 @@ add_test(NAME routing_integration_test
             $<TARGET_FILE:webserver>)
 set_tests_properties(routing_integration_test PROPERTIES TIMEOUT 30)
 
+
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
     TARGETS webserver server_lib config_parser request_handlers
-    TESTS config_parser_test session_test server_test echo_handler_test request_router_test handler_config_test logger_test)
+    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test request_router_test handler_config_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.

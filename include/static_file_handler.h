@@ -1,0 +1,45 @@
+#ifndef STATIC_FILE_HANDLER_H
+#define STATIC_FILE_HANDLER_H
+
+#include "request_handler.h"
+
+#include <string>
+
+// Serves static files from a configured base directory.
+//
+// The handler is bound to the URL prefix it is routed under (for example
+// "/static") and a root directory on disk (for example "./www"). A request
+// for "<prefix>/somefile.html" is served the file "<root>/somefile.html".
+// The RequestRouter passes the full original request to HandleRequest, so
+// the prefix is needed here to strip it back off the request path.
+//
+// Requests for missing or unreadable files, and requests that try to escape
+// the root directory with "..", get a 404 response.
+class StaticFileHandler : public RequestHandler {
+ public:
+  // Serves files under root_directory for request paths under url_prefix.
+  // An empty url_prefix serves the full request path relative to the root.
+  StaticFileHandler(const std::string& root_directory,
+                    const std::string& url_prefix);
+
+  // Convenience constructor with no URL prefix: the whole request path is
+  // interpreted relative to root_directory.
+  explicit StaticFileHandler(const std::string& root_directory);
+
+  std::string HandleRequest(const std::string& request) override;
+
+  // Returns the value for the Content-Type header based on the extension
+  // of the given path, e.g. ".html" -> "text/html". Unknown extensions
+  // return "application/octet-stream". Exposed so it can be unit tested
+  // without touching the filesystem.
+  static std::string MimeTypeForPath(const std::string& path);
+
+  const std::string& root_directory() const { return root_directory_; }
+  const std::string& url_prefix() const { return url_prefix_; }
+
+ private:
+  std::string root_directory_;
+  std::string url_prefix_;
+};
+
+#endif
