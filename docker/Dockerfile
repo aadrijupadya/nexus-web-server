@@ -22,6 +22,11 @@ WORKDIR /usr/src/project
 COPY --from=builder /usr/src/project/build/bin/webserver .
 COPY --from=builder /usr/src/project/docker_config .
 
+# Copy the static file content served by the StaticFileHandler locations
+# in docker_config (roots /usr/src/project/www and /usr/src/project/www2)
+COPY --from=builder /usr/src/project/www ./www
+COPY --from=builder /usr/src/project/www2 ./www2
+
 # Expose the port the server listens on
 EXPOSE 80
 

@@ -84,6 +84,10 @@ add_executable(static_file_handler_test tests/static_file_handler_test.cc)
 target_link_libraries(static_file_handler_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(static_file_handler_test)
 
+# Static handler configuration unit tests
+add_executable(static_handler_config_test tests/static_handler_config_test.cc)
+target_link_libraries(static_handler_config_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(static_handler_config_test)
 
 # Request router unit tests
 add_executable(request_router_test tests/request_router_test.cc)
@@ -111,12 +115,17 @@ add_test(NAME routing_integration_test
             $<TARGET_FILE:webserver>)
 set_tests_properties(routing_integration_test PROPERTIES TIMEOUT 30)
 
+# Static file integration test (real HTTP requests for files, MIME types, 404s)
+add_test(NAME static_file_integration_test
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/static_file_integration_test.sh
+            $<TARGET_FILE:webserver>)
+set_tests_properties(static_file_integration_test PROPERTIES TIMEOUT 30)
 
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
     TARGETS webserver server_lib config_parser request_handlers
-    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test request_router_test handler_config_test logger_test)
+    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test request_router_test handler_config_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.

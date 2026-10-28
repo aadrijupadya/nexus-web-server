@@ -1,1 +1,15 @@
 port 8080;
+
+location /echo {
+    handler EchoHandler;
+}
+
+location /static {
+    handler StaticFileHandler;
+    root ./www;
+}
+
+location /static2 {
+    handler StaticFileHandler;
+    root ./www2;
+}
