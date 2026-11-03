@@ -72,7 +72,13 @@ std::shared_ptr<RequestRouter> BuildRouter(const NginxConfig& config)
       throw std::runtime_error("Location path must start with /");
     }
 
-    if (!seen_paths.insert(path).second) {
+    // "/static/" and "/static" are the same location; "/" stays as is.
+    std::string route_path = path;
+    while (route_path.size() > 1 && route_path.back() == '/') {
+      route_path.pop_back();
+    }
+
+    if (!seen_paths.insert(route_path).second) {
       throw std::runtime_error("Duplicate location " + path);
     }
 
@@ -128,14 +134,18 @@ std::shared_ptr<RequestRouter> BuildRouter(const NginxConfig& config)
         throw std::runtime_error(
             "EchoHandler does not take a root for " + path);
       }
-      router->AddRoute(path, std::make_shared<EchoHandler>());
+      router->AddRoute(route_path, std::make_shared<EchoHandler>());
     } else if (handler_type == "StaticFileHandler") {
       if (!found_root || IsBlankToken(handler_root)) {
         throw std::runtime_error(
             "StaticFileHandler requires a root for " + path);
       }
+      // A handler at "/" serves the whole request path, so it gets an
+      // empty prefix; otherwise "//" would never match.
       router->AddRoute(
-          path, std::make_shared<StaticFileHandler>(handler_root, path));
+          route_path,
+          std::make_shared<StaticFileHandler>(
+              handler_root, route_path == "/" ? "" : route_path));
     } else {
       throw std::runtime_error("Unknown handler: " + handler_type);
     }

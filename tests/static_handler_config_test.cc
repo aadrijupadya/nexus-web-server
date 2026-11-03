@@ -142,3 +142,35 @@ TEST(StaticHandlerConfigTest, RejectsDuplicateRoot) {
 
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
+
+// Regression: a trailing slash on the location used to make every request 404.
+TEST(StaticHandlerConfigTest, TrailingSlashLocationServesFiles) {
+  TempRoot temp;
+  auto config = ParseConfig(
+      "location /static/ {\n  handler StaticFileHandler;\n  root " +
+      temp.root() + ";\n}\n");
+
+  auto router = BuildRouter(config);
+  EXPECT_NE(router->HandleRequest(MakeRequest("/static/hello.txt"))
+                .find("200 OK"),
+            std::string::npos);
+}
+
+// Regression: location / with a static handler used to 404 everything.
+TEST(StaticHandlerConfigTest, RootLocationServesFiles) {
+  TempRoot temp;
+  auto config = ParseConfig(
+      "location / {\n  handler StaticFileHandler;\n  root " +
+      temp.root() + ";\n}\n");
+
+  auto router = BuildRouter(config);
+  EXPECT_NE(router->HandleRequest(MakeRequest("/hello.txt")).find("200 OK"),
+            std::string::npos);
+}
+
+TEST(StaticHandlerConfigTest, RejectsDuplicateLocationDifferingByTrailingSlash) {
+  auto config = ParseConfig(
+      "location /echo {\n  handler EchoHandler;\n}\n"
+      "location /echo/ {\n  handler EchoHandler;\n}\n");
+  EXPECT_THROW(BuildRouter(config), std::runtime_error);
+}

@@ -1,12 +1,23 @@
 #include "request_router.h"
 
 #include <sstream>
+#include <stdexcept>
 
 void RequestRouter::AddRoute(
     const std::string& path,
     std::shared_ptr<RequestHandler> handler)
 {
-    routes_.push_back({path, handler});
+    if (!handler) {
+        throw std::invalid_argument("RequestRouter::AddRoute: null handler");
+    }
+
+    // "/static/" and "/static" are the same route; keep "/" intact.
+    std::string normalized = path;
+    while (normalized.size() > 1 && normalized.back() == '/') {
+        normalized.pop_back();
+    }
+
+    routes_.push_back({normalized, handler});
 }
 
 std::string RequestRouter::HandleRequest(const std::string& request)
@@ -20,6 +31,10 @@ std::string RequestRouter::HandleRequest(const std::string& request)
                "Content-Length: 0\r\n"
                "Connection: close\r\n\r\n";
     }
+
+    // The query string and fragment are not part of the path, so they must
+    // not affect matching. Handlers still receive the full original request.
+    path = path.substr(0, path.find_first_of("?#"));
 
     std::shared_ptr<RequestHandler> selected;
     size_t longest = 0;
