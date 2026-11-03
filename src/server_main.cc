@@ -22,23 +22,6 @@
 #include "handler_config.h"
 #include "echo_handler.h"
 
-// Find "port N;" at any nesting level. Returns -1 if absent.
-static int GetPort(const NginxConfig& config)
-{
-  for (const auto& stmt : config.statements_)
-  {
-    if (stmt->tokens_.size() == 2 && stmt->tokens_[0] == "port")
-    {
-      return std::atoi(stmt->tokens_[1].c_str());
-    }
-    if (stmt->child_block_)
-    {
-      int port = GetPort(*stmt->child_block_);
-      if (port != -1) return port;
-    }
-  }
-  return -1;
-}
 
 int main(int argc, char* argv[])
 {
@@ -66,9 +49,14 @@ int main(int argc, char* argv[])
     }
     BOOST_LOG_TRIVIAL(info) << "Config file parsed successfully: " << argv[1];
 
-    int port = GetPort(config);
-    if (port < 1 || port > 65535)
+    int port = -1;
+    PortStatus port_status = FindPort(config, &port);
+    if (port_status != PortStatus::kOk)
     {
+      BOOST_LOG_TRIVIAL(error)
+          << (port_status == PortStatus::kMissing
+                  ? "Config is missing a port"
+                  : "Config has a malformed or out-of-range port");
       BOOST_LOG_TRIVIAL(error) << "Config must set a valid port, e.g. \"port 8080;\"";
       std::cerr << "Config must set a valid port, e.g. \"port 8080;\"\n";
       return 1;
