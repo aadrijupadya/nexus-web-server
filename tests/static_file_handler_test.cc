@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -37,7 +38,9 @@ class StaticRoot {
   void WriteFile(const std::string& name, const std::string& contents) {
     std::ofstream out(root_ + "/" + name, std::ios::binary);
     if (!out) throw std::runtime_error("Cannot create test file: " + name);
-    files_.push_back(name);
+    if (std::find(files_.begin(), files_.end(), name) == files_.end()) {
+      files_.push_back(name);
+    }
     out.write(contents.data(), contents.size());
     if (!out) throw std::runtime_error("Cannot write test file: " + name);
   }
