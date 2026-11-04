@@ -6,6 +6,9 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <stdexcept>
+#include <vector>
+#include <sys/stat.h>
 #include <unistd.h>
 
 namespace {
@@ -16,27 +19,42 @@ class StaticRoot {
  public:
   StaticRoot() {
     char pattern[] = "/tmp/static_handler_test_XXXXXX";
-    root_ = mkdtemp(pattern);
+    const char* directory = mkdtemp(pattern);
+    if (!directory) throw std::runtime_error("Cannot create static test root");
+    root_ = directory;
   }
 
   ~StaticRoot() {
-    for (const char* name :
-         {"index.html", "hello.txt", "photo.jpg", "data.zip", "blob.bin",
-          "style.css"}) {
-      std::remove((root_ + "/" + name).c_str());
+    for (auto it = files_.rbegin(); it != files_.rend(); ++it) {
+      std::remove((root_ + "/" + *it).c_str());
+    }
+    for (auto it = directories_.rbegin(); it != directories_.rend(); ++it) {
+      rmdir((root_ + "/" + *it).c_str());
     }
     rmdir(root_.c_str());
   }
 
   void WriteFile(const std::string& name, const std::string& contents) {
     std::ofstream out(root_ + "/" + name, std::ios::binary);
-    out << contents;
+    if (!out) throw std::runtime_error("Cannot create test file: " + name);
+    files_.push_back(name);
+    out.write(contents.data(), contents.size());
+    if (!out) throw std::runtime_error("Cannot write test file: " + name);
+  }
+
+  void MakeDirectory(const std::string& name) {
+    if (mkdir((root_ + "/" + name).c_str(), 0700) != 0) {
+      throw std::runtime_error("Cannot create test directory: " + name);
+    }
+    directories_.push_back(name);
   }
 
   const std::string& root() const { return root_; }
 
  private:
   std::string root_;
+  std::vector<std::string> files_;
+  std::vector<std::string> directories_;
 };
 
 std::string MakeRequest(const std::string& path) {
@@ -197,4 +215,96 @@ TEST(StaticFileHandlerTest, ContentLengthMatchesBody) {
 
   EXPECT_NE(response.find("Content-Length: 10\r\n"), std::string::npos);
   EXPECT_EQ(Body(response).size(), 10u);
+}
+
+TEST(StaticFileHandlerTest, ServesEmptyAndBinaryFilesWithExactHeaders) {
+  StaticRoot root;
+  StaticFileHandler handler(root.root(), "/static");
+  for (const std::string& bytes : {std::string(), std::string("a\0b\r\n", 5)}) {
+    root.WriteFile("blob.bin", bytes);
+    const auto response = handler.HandleRequest(MakeRequest("/static/blob.bin"));
+    EXPECT_EQ(response, "HTTP/1.1 200 OK\r\n"
+                        "Content-Type: application/octet-stream\r\n"
+                        "Content-Length: " + std::to_string(bytes.size()) +
+                        "\r\nConnection: close\r\n\r\n" + bytes);
+  }
+}
+
+TEST(StaticFileHandlerTest, ErrorResponsesHaveConsistentHeadersAndBodies) {
+  StaticRoot root;
+  StaticFileHandler handler(root.root(), "/static");
+  EXPECT_EQ(handler.HandleRequest(MakeRequest("/static/missing.txt")),
+            "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n"
+            "Content-Length: 14\r\nConnection: close\r\n\r\n404 Not Found\n");
+  EXPECT_EQ(handler.HandleRequest("invalid"),
+            "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n"
+            "Connection: close\r\n\r\n");
+}
+
+TEST(StaticFileHandlerTest, CoversRemainingMimeTypesAndExtensionBoundaries) {
+  const std::pair<const char*, const char*> cases[] = {
+      {"PAGE.HTM", "text/html"}, {"style.CSS", "text/css"},
+      {"app.JS", "application/javascript"}, {"data.JSON", "application/json"},
+      {"image.PNG", "image/png"}, {"image.GIF", "image/gif"},
+      {"image.SVG", "image/svg+xml"}, {"image.ICO", "image/x-icon"},
+      {"doc.PDF", "application/pdf"}, {"data.XML", "application/xml"},
+      {"dir.html/file", "application/octet-stream"},
+      {"file.", "application/octet-stream"}};
+  StaticRoot root;
+  StaticFileHandler handler(root.root(), "/static");
+  for (const auto& entry : cases) {
+    SCOPED_TRACE(entry.first);
+    EXPECT_EQ(StaticFileHandler::MimeTypeForPath(entry.first), entry.second);
+    // The directory-extension case tests lookup only.
+    if (std::string(entry.first).find('/') != std::string::npos) continue;
+    root.WriteFile(entry.first, "contents");
+    const auto response = handler.HandleRequest(
+        MakeRequest(std::string("/static/") + entry.first));
+    EXPECT_EQ(StatusLine(response), "HTTP/1.1 200 OK");
+    EXPECT_NE(response.find(std::string("Content-Type: ") + entry.second + "\r\n"),
+              std::string::npos);
+    EXPECT_EQ(Body(response), "contents");
+  }
+}
+
+TEST(StaticFileHandlerTest, ServesNestedPathsAndDirectoryIndexes) {
+  StaticRoot root;
+  root.MakeDirectory("nested");
+  root.WriteFile("nested/index.html", "nested home");
+  root.WriteFile("nested/hello world.txt", "nested file");
+  StaticFileHandler handler(root.root(), "/static");
+  EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/static/nested/"))),
+            "nested home");
+  EXPECT_EQ(Body(handler.HandleRequest(
+      MakeRequest("/static//nested/./hello%20world.txt?x=1#fragment"))),
+      "nested file");
+  EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest("/static/nested"))),
+            "HTTP/1.1 404 Not Found");
+}
+
+TEST(StaticFileHandlerTest, BlocksMixedAndEncodedTraversalComponents) {
+  StaticRoot root;
+  root.WriteFile("hello.txt", "public");
+  StaticFileHandler handler(root.root(), "/static");
+  for (const char* path : {"/static/%2E%2E/hello.txt",
+                           "/static/.%2e/hello.txt",
+                           "/static/%2e./hello.txt",
+                           "/static/nested%2f..%2fhello.txt",
+                           "/static/..%2Fhello.txt"}) {
+    EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest(path))),
+              "HTTP/1.1 404 Not Found") << path;
+  }
+}
+
+TEST(StaticFileHandlerTest, TemporaryRootRemovesAllCreatedFilesAndDirectories) {
+  std::string directory;
+  {
+    StaticRoot root;
+    directory = root.root();
+    root.MakeDirectory("nested");
+    root.WriteFile("nested/new.jpeg", "bytes");
+    root.WriteFile("photo.jpeg", "bytes");
+  }
+  struct stat info;
+  EXPECT_EQ(stat(directory.c_str(), &info), -1);
 }
