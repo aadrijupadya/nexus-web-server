@@ -14,11 +14,12 @@
 // the prefix is needed here to strip it back off the request path.
 //
 // Requests for missing or unreadable files, and requests that try to escape
-// the root directory with "..", get a 404 response.
+// the root directory with ".." or symlinks, get a 404 response. The served
+// filesystem must not be concurrently modified by untrusted users.
 class StaticFileHandler : public RequestHandler {
  public:
   // Serves files under root_directory for request paths under url_prefix.
-  // An empty url_prefix serves the full request path relative to the root.
+  // An empty url_prefix or "/" serves the full request path relative to the root.
   StaticFileHandler(const std::string& root_directory,
                     const std::string& url_prefix);
 

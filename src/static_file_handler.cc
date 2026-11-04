@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <memory>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -70,6 +72,63 @@ bool SplitPathComponents(const std::string& path,
     }
   }
   return true;
+}
+
+// Keep prefix matching separate from filesystem path resolution. The root
+// prefix already consumes the leading slash and needs no further stripping.
+bool StripPrefix(const std::string& target, const std::string& prefix,
+                 std::string* relative) {
+  if (prefix.empty() || prefix == "/") {
+    *relative = target;
+  } else if (target == prefix) {
+    *relative = "/";
+  } else if (target.compare(0, prefix.size() + 1, prefix + "/") == 0) {
+    *relative = target.substr(prefix.size());
+  } else {
+    return false;
+  }
+  return true;
+}
+
+std::string JoinPath(const std::string& directory, const std::string& name) {
+  if (directory.empty()) return name;
+  return directory + (directory.back() == '/' ? "" : "/") + name;
+}
+
+bool CanonicalPath(const std::string& path, std::string* resolved) {
+  std::unique_ptr<char, decltype(&std::free)> canonical(
+      realpath(path.c_str(), nullptr), &std::free);
+  if (!canonical) return false;
+  *resolved = canonical.get();
+  return true;
+}
+
+// Resolve symlinks before checking containment. A trailing slash on the root
+// prevents sibling directories (e.g. www-other) from passing a www check.
+// The served filesystem must not be concurrently modified by untrusted users.
+bool ResolveFilePath(const std::string& root, const std::string& relative,
+                     std::string* file_path, std::string* resolved_path) {
+  // POSIX path APIs stop at NUL, whereas std::string does not.
+  if (relative.find('\0') != std::string::npos) return false;
+
+  std::vector<std::string> components;
+  if (!SplitPathComponents(relative, &components)) return false;
+  if (components.empty() || relative.back() == '/') {
+    components.push_back("index.html");
+  }
+
+  *file_path = root;
+  for (const auto& component : components) {
+    *file_path = JoinPath(*file_path, component);
+  }
+
+  std::string resolved_root;
+  if (!CanonicalPath(root.empty() ? "." : root, &resolved_root) ||
+      !CanonicalPath(*file_path, resolved_path)) {
+    return false;
+  }
+  const std::string root_prefix = JoinPath(resolved_root, "");
+  return resolved_path->compare(0, root_prefix.size(), root_prefix) == 0;
 }
 
 bool IsRegularFile(const std::string& path) {
@@ -146,55 +205,25 @@ std::string StaticFileHandler::HandleRequest(const std::string& request) {
   target = target.substr(0, target.find_first_of("?#"));
   target = UrlDecode(target);
 
-  // Strip the URL prefix this handler is routed under, leaving the path
-  // relative to the root directory. A request that does not start with the
-  // prefix cannot be mapped into the root, so it is a 404.
   std::string relative;
-  if (url_prefix_.empty()) {
-    relative = target;
-  } else if (target == url_prefix_) {
-    relative = "/";
-  } else if (target.compare(0, url_prefix_.size() + 1,
-                            url_prefix_ + "/") == 0) {
-    relative = target.substr(url_prefix_.size());
-  } else {
+  if (!StripPrefix(target, url_prefix_, &relative)) {
     BOOST_LOG_TRIVIAL(warning) << "StaticFileHandler: request path " << target
                                << " is outside prefix " << url_prefix_
                                << ", returning 404";
     return NotFoundResponse();
   }
 
-  // Resolve the relative path component by component, rejecting any ".."
-  // so a request can never escape the configured root directory.
-  std::vector<std::string> components;
-  if (!SplitPathComponents(relative, &components)) {
-    BOOST_LOG_TRIVIAL(warning) << "StaticFileHandler: blocked path traversal "
-                                  "attempt in request path "
-                               << target;
+  std::string file_path, resolved_path;
+  if (!ResolveFilePath(root_directory_, relative, &file_path, &resolved_path) ||
+      !IsRegularFile(resolved_path)) {
+    BOOST_LOG_TRIVIAL(warning)
+        << "StaticFileHandler: missing or unsafe request path, returning 404";
     return NotFoundResponse();
   }
 
-  // A request for the prefix itself (or a directory under it) serves that
-  // directory's index.html when one exists.
-  if (components.empty() || relative.back() == '/') {
-    components.push_back("index.html");
-  }
-
-  std::string file_path = root_directory_;
-  for (const std::string& component : components) {
-    if (!file_path.empty() && file_path.back() != '/') {
-      file_path += "/";
-    }
-    file_path += component;
-  }
-
-  if (!IsRegularFile(file_path)) {
-    BOOST_LOG_TRIVIAL(warning) << "StaticFileHandler: no such file "
-                               << file_path << ", returning 404";
-    return NotFoundResponse();
-  }
-
-  std::ifstream file(file_path, std::ios::binary);
+  // Open the checked canonical path, retaining the requested extension for MIME
+  // lookup so an in-root symlink does not change the response's content type.
+  std::ifstream file(resolved_path, std::ios::binary);
   if (!file) {
     BOOST_LOG_TRIVIAL(warning) << "StaticFileHandler: could not open "
                                << file_path << ", returning 404";

@@ -45,6 +45,13 @@ class StaticRoot {
     if (!out) throw std::runtime_error("Cannot write test file: " + name);
   }
 
+  void MakeSymlink(const std::string& name, const std::string& target) {
+    if (symlink(target.c_str(), (root_ + "/" + name).c_str()) != 0) {
+      throw std::runtime_error("Cannot create test symlink: " + name);
+    }
+    files_.push_back(name);
+  }
+
   void MakeDirectory(const std::string& name) {
     if (mkdir((root_ + "/" + name).c_str(), 0700) != 0) {
       throw std::runtime_error("Cannot create test directory: " + name);
@@ -310,4 +317,75 @@ TEST(StaticFileHandlerTest, TemporaryRootRemovesAllCreatedFilesAndDirectories) {
   }
   struct stat info;
   EXPECT_EQ(stat(directory.c_str(), &info), -1);
+}
+
+TEST(StaticFileHandlerTest, RootAndEmptyPrefixesServeFullRequestPaths) {
+  StaticRoot root;
+  root.WriteFile("index.html", "home");
+  root.WriteFile("hello.txt", "hello");
+  for (const char* prefix : {"", "/"}) {
+    StaticFileHandler handler(root.root(), prefix);
+    EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/"))), "home") << prefix;
+    EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/hello.txt"))), "hello")
+        << prefix;
+  }
+}
+
+TEST(StaticFileHandlerTest, RejectsNullBytesInsteadOfTruncatingFilePaths) {
+  StaticRoot root;
+  root.WriteFile("hello.txt", "must not leak");
+  StaticFileHandler handler(root.root(), "/static");
+  for (const std::string& path : {std::string("/static/hello.txt%00.jpg"),
+                                 std::string("/static/hello.txt\0.jpg", 22)}) {
+    EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest(path))),
+              "HTTP/1.1 404 Not Found");
+  }
+}
+
+TEST(StaticFileHandlerTest, BlocksSymlinksToFilesAndDirectoriesOutsideRoot) {
+  StaticRoot root;
+  StaticRoot outside;
+  outside.WriteFile("secret.txt", "private");
+  root.MakeSymlink("file.txt", outside.root() + "/secret.txt");
+  root.MakeSymlink("directory", outside.root());
+  StaticFileHandler handler(root.root(), "/static");
+  for (const char* path : {"/static/file.txt", "/static/directory/secret.txt"}) {
+    const auto response = handler.HandleRequest(MakeRequest(path));
+    EXPECT_EQ(StatusLine(response), "HTTP/1.1 404 Not Found") << path;
+    EXPECT_EQ(response.find("private"), std::string::npos);
+  }
+}
+
+TEST(StaticFileHandlerTest, AllowsSymlinksWithinRootAndSymlinkedRoot) {
+  StaticRoot root;
+  StaticRoot aliases;
+  root.WriteFile("hello.txt", "public");
+  root.MakeSymlink("alias.txt", "hello.txt");
+  aliases.MakeSymlink("root", root.root());
+  StaticFileHandler handler(aliases.root() + "/root", "/static");
+  EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/static/alias.txt"))),
+            "public");
+}
+
+TEST(StaticFileHandlerTest, RejectsSiblingDirectorySharingRootName) {
+  StaticRoot parent;
+  parent.MakeDirectory("public");
+  parent.MakeDirectory("public-other");
+  parent.WriteFile("public-other/secret.txt", "private");
+  parent.MakeSymlink("public/link", "../public-other");
+  StaticFileHandler handler(parent.root() + "/public", "/static");
+  EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest("/static/link/secret.txt"))),
+            "HTTP/1.1 404 Not Found");
+}
+
+TEST(StaticFileHandlerTest, PreservesLiteralInvalidEscapesAndDecodesOnlyOnce) {
+  StaticRoot root;
+  StaticFileHandler handler(root.root(), "/static");
+  for (const char* name : {"a%", "a%2", "a%GG", "%2e%2e"}) {
+    root.WriteFile(name, "literal");
+  }
+  for (const char* path : {"/static/a%", "/static/a%2", "/static/a%GG",
+                           "/static/%252e%252e"}) {
+    EXPECT_EQ(Body(handler.HandleRequest(MakeRequest(path))), "literal") << path;
+  }
 }
