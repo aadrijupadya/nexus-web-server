@@ -121,6 +121,13 @@ add_test(NAME static_file_integration_test
             $<TARGET_FILE:webserver>)
 set_tests_properties(static_file_integration_test PROPERTIES TIMEOUT 30)
 
+# Server lifecycle integration test (startup failures, port conflicts,
+# graceful shutdown on SIGTERM/SIGINT, survival after bad clients)
+add_test(NAME server_lifecycle_integration_test
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/server_lifecycle_integration_test.sh
+            $<TARGET_FILE:webserver>)
+set_tests_properties(server_lifecycle_integration_test PROPERTIES TIMEOUT 60)
+
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
