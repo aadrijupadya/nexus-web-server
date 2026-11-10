@@ -94,6 +94,12 @@ gtest_discover_tests(static_handler_config_test)
 # Request router unit tests
 add_executable(request_router_test tests/request_router_test.cc)
 target_link_libraries(request_router_test PRIVATE request_handlers gtest_main)
+# The partial-segment regression test registers a real NotFoundHandler
+# as the "/" route. The handler is owned by the factory change, so it
+# is compiled into this test target only and not added to the handler
+# library here; that keeps this change from conflicting with the
+# factory change in CMakeLists.txt.
+target_sources(request_router_test PRIVATE src/not_found_handler.cc)
 gtest_discover_tests(request_router_test)
 
 # Handler configuration unit tests

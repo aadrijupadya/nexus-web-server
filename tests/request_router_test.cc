@@ -1,10 +1,16 @@
 
 #include "request_router.h"
+#include "not_found_handler.h"
+#include "static_file_handler.h"
 
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 
 // Simple handler to verify which route was selected.
 class FakeHandler : public RequestHandler {
@@ -45,6 +51,35 @@ bool IsStatus(RequestRouter& router, const std::string& path,
   return GetResponse(router, path).result() == status;
 }
 
+// A temporary static root with files written into it, removed on
+// destruction.
+class TempRoot {
+ public:
+  TempRoot() {
+    char pattern[] = "/tmp/router_static_test_XXXXXX";
+    const char* directory = mkdtemp(pattern);
+    if (!directory) throw std::runtime_error("Cannot create static test root");
+    root_ = directory;
+  }
+
+  ~TempRoot() {
+    std::remove((root_ + "/index.html").c_str());
+    rmdir(root_.c_str());
+  }
+
+  void WriteFile(const std::string& name, const std::string& contents) {
+    std::ofstream out(root_ + "/" + name, std::ios::binary);
+    if (!out) throw std::runtime_error("Cannot create test file: " + name);
+    out.write(contents.data(), contents.size());
+    if (!out) throw std::runtime_error("Cannot write test file: " + name);
+  }
+
+  const std::string& root() const { return root_; }
+
+ private:
+  std::string root_;
+};
+
 }  // namespace
 
 TEST(RequestRouterTest, RoutesExactPath) {
@@ -69,11 +104,13 @@ TEST(RequestRouterTest, UsesLongestMatchingPrefix) {
   EXPECT_EQ(Get(router, "/static/images/a.jpg"), "images");
 }
 
-TEST(RequestRouterTest, DoesNotMatchPartialPathSegments) {
+// Under literal prefix matching, /static2/a.txt starts with /static,
+// so it reaches the /static handler. There is no segment-boundary rule.
+TEST(RequestRouterTest, MatchesPartialPathSegments) {
   RequestRouter router;
   router.AddRoute("/static", std::make_shared<FakeHandler>("static"));
 
-  EXPECT_TRUE(IsStatus(router, "/static2/a.txt", http::status::not_found));
+  EXPECT_EQ(Get(router, "/static2/a.txt"), "static");
 }
 
 TEST(RequestRouterTest, Returns404ForUnmatchedPath) {
@@ -124,7 +161,9 @@ TEST(RequestRouterTest, RootRouteLosesToLongerPrefix) {
   EXPECT_EQ(Get(router, "/other"), "root");
 }
 
-TEST(RequestRouterTest, PrefixBoundaryStaticVersusStatic2) {
+// Under literal prefix matching, /static3/a starts with /static, so it
+// reaches the /static handler; /static2 is not a prefix of it.
+TEST(RequestRouterTest, LiteralPrefixStaticVersusStatic2) {
   RequestRouter router;
   router.AddRoute("/static", std::make_shared<FakeHandler>("static"));
   router.AddRoute("/static2", std::make_shared<FakeHandler>("static2"));
@@ -132,7 +171,7 @@ TEST(RequestRouterTest, PrefixBoundaryStaticVersusStatic2) {
   EXPECT_EQ(Get(router, "/static/a"), "static");
   EXPECT_EQ(Get(router, "/static2/a"), "static2");
   EXPECT_EQ(Get(router, "/static2"), "static2");
-  EXPECT_TRUE(IsStatus(router, "/static3/a", http::status::not_found));
+  EXPECT_EQ(Get(router, "/static3/a"), "static");
 }
 
 TEST(RequestRouterTest, MatchesRoutePathWithTrailingSlashInRequest) {
@@ -229,12 +268,13 @@ TEST(RequestRouterTest, QueryStringDoesNotChangeWhichRouteMatches) {
   EXPECT_EQ(Get(router, "/a/b?x=1"), "ab");
 }
 
-TEST(RequestRouterTest, QueryStringKeepsPrefixBoundary) {
+// The query string is stripped before matching, and under literal
+// prefix matching /static2 starts with /static.
+TEST(RequestRouterTest, QueryStringKeepsLiteralPrefix) {
   RequestRouter router;
   router.AddRoute("/static", std::make_shared<FakeHandler>("static"));
 
-  EXPECT_TRUE(IsStatus(router, "/static2?x=1",
-                       http::status::not_found));
+  EXPECT_EQ(Get(router, "/static2?x=1"), "static");
 }
 
 TEST(RequestRouterTest, RootRouteMatchesBareQueryString) {
@@ -242,4 +282,75 @@ TEST(RequestRouterTest, RootRouteMatchesBareQueryString) {
   router.AddRoute("/", std::make_shared<FakeHandler>("root"));
 
   EXPECT_EQ(Get(router, "/?x=1"), "root");
+}
+
+// Literal prefix matching: /echo2 matches /echo, with or without a
+// following path segment.
+TEST(RequestRouterTest, LiteralPrefixMatchesEcho2) {
+  RequestRouter router;
+  router.AddRoute("/echo", std::make_shared<FakeHandler>("echo"));
+
+  EXPECT_EQ(Get(router, "/echo2"), "echo");
+  EXPECT_EQ(Get(router, "/echo2/sub"), "echo");
+  EXPECT_EQ(Get(router, "/echo2?x=1"), "echo");
+}
+
+// One handler instance serves repeated requests across routes without
+// being reconstructed: the call count keeps climbing on the same object.
+class CountingHandler : public RequestHandler {
+ public:
+  Response handle_request(const Request& request) override {
+    Response response{http::status::ok, request.version()};
+    response.body() = "call" + std::to_string(++calls_);
+    response.prepare_payload();
+    return response;
+  }
+
+ private:
+  int calls_ = 0;
+};
+
+TEST(RequestRouterTest, SameHandlerServesRepeatedRequestsAcrossRoutes) {
+  RequestRouter router;
+  auto handler = std::make_shared<CountingHandler>();
+  router.AddRoute("/one", handler);
+  router.AddRoute("/two", handler);
+
+  EXPECT_EQ(Get(router, "/one"), "call1");
+  EXPECT_EQ(Get(router, "/two"), "call2");
+  EXPECT_EQ(Get(router, "/one"), "call3");
+}
+
+// An unmatched path with a query string still reaches the configured
+// "/" handler; the query never affects selection.
+TEST(RequestRouterTest, UnmatchedPathWithQueryReachesRootRoute) {
+  RequestRouter router;
+  router.AddRoute("/", std::make_shared<FakeHandler>("root"));
+  router.AddRoute("/echo", std::make_shared<FakeHandler>("echo"));
+
+  EXPECT_EQ(Get(router, "/missing?x=1"), "root");
+  EXPECT_EQ(Get(router, "/missing"), "root");
+  EXPECT_EQ(Get(router, "/echo?x=1"), "echo");
+}
+
+// The router matches literal prefixes, so /static2/index.html is
+// routed to the /static handler, but the static handler only serves a
+// target when its prefix matches exactly or as a full path segment.
+// A partial-segment match intentionally returns 404 from the handler,
+// while a real file under the configured prefix still serves.
+TEST(RequestRouterTest, StaticHandlerReturns404ForPartialSegmentMatch) {
+  TempRoot root;
+  root.WriteFile("index.html", "static index");
+
+  RequestRouter router;
+  router.AddRoute("/static",
+                  std::make_shared<StaticFileHandler>(root.root(), "/static"));
+  router.AddRoute("/", std::make_shared<NotFoundHandler>());
+
+  Response partial = GetResponse(router, "/static2/index.html");
+  EXPECT_EQ(partial.result(), http::status::not_found);
+
+  Response exact = GetResponse(router, "/static/index.html");
+  EXPECT_EQ(exact.result(), http::status::ok);
+  EXPECT_EQ(exact.body(), "static index");
 }

@@ -79,6 +79,7 @@ check_status /echo 200
 check_status /debug 200
 check_status /missing 404
 check_status /echo/hello 200
-check_status /echo2 404
+# Literal prefix matching (Assignment 6 team plan): /echo2 matches /echo.
+check_status /echo2 200
 
 echo "All routing integration checks passed."

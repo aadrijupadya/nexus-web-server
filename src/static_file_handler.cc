@@ -80,6 +80,16 @@ bool SplitPathComponents(const std::string& path,
 }
 
 // Strip the configured URL prefix before resolving the filesystem path.
+//
+// Routing contract: the router matches literal prefixes, so a request
+// for a partial-segment match such as /static2/index.html can be
+// routed to the handler configured at /static. This handler only
+// serves a target when the configured prefix matches exactly or as a
+// full path segment ("/static" or "/static/..."). A partial-segment
+// match intentionally returns 404 here: it keeps the existing path
+// containment behavior, avoids serving a file from an unexpected path
+// (for example ./www/2/index.html), and leaves an unconfigured route
+// such as /static2 as a 404.
 bool StripPrefix(const std::string& target, const std::string& prefix,
                  std::string* relative) {
   if (prefix.empty() || prefix == "/") {

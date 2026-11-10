@@ -40,12 +40,13 @@ Response RequestRouter::handle_request(const Request& request) {
   for (const auto& route : routes_) {
     const std::string& prefix = route.path;
 
-    // Match complete URL path segments.
-    const bool matches =
-        path.compare(0, prefix.size(), prefix) == 0 &&
-        (prefix == "/" ||
-         path.size() == prefix.size() ||
-         path[prefix.size()] == '/');
+    // Routing uses literal longest-prefix matching, per the
+    // Assignment 6 team plan: a configured prefix matches any
+    // request path that starts with it, so /echo matches /echo2.
+    // There is no segment-boundary rule. The query string and
+    // fragment were already stripped above and never affect
+    // matching; handlers still receive the full original request.
+    const bool matches = path.compare(0, prefix.size(), prefix) == 0;
 
     if (matches && (!selected || prefix.size() > longest)) {
       selected = route.handler;
