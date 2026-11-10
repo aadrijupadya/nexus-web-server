@@ -1,3 +1,4 @@
+
 #include <gtest/gtest.h>
 
 #include <cstdio>
@@ -25,8 +26,17 @@ NginxConfig ParseConfig(const std::string& text) {
   return config;
 }
 
-std::string MakeRequest(const std::string& path) {
-  return "GET " + path + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+// Convert a path into a typed request, dispatch it, then serialize the
+// typed response so existing HTTP assertions remain unchanged.
+std::string HandleRequest(RequestRouter& router, const std::string& path) {
+  Request request{http::verb::get, path, 11};
+  request.set(http::field::host, "localhost");
+
+  Response response = router.handle_request(request);
+
+  std::ostringstream output;
+  output << response;
+  return output.str();
 }
 
 // A temporary static root with one known file.
@@ -64,7 +74,7 @@ TEST(StaticHandlerConfigTest, CreatesStaticHandlerWithRootDirective) {
 
   auto router = BuildRouter(config);
   const std::string response =
-      router->HandleRequest(MakeRequest("/static/hello.txt"));
+      HandleRequest(*router, "/static/hello.txt");
 
   EXPECT_NE(response.find("200 OK"), std::string::npos);
   EXPECT_NE(response.find("configured hello"), std::string::npos);
@@ -78,8 +88,7 @@ TEST(StaticHandlerConfigTest, AcceptsInlineRoot) {
 
   auto router = BuildRouter(config);
 
-  EXPECT_NE(router->HandleRequest(MakeRequest("/static/hello.txt"))
-                .find("200 OK"),
+  EXPECT_NE(HandleRequest(*router, "/static/hello.txt").find("200 OK"),
             std::string::npos);
 }
 
@@ -97,15 +106,13 @@ TEST(StaticHandlerConfigTest, MultipleStaticHandlersUseDifferentRoots) {
 
   auto router = BuildRouter(config);
 
-  EXPECT_NE(router->HandleRequest(MakeRequest("/static1/hello.txt"))
-                .find("200 OK"),
+  EXPECT_NE(HandleRequest(*router, "/static1/hello.txt").find("200 OK"),
             std::string::npos);
-  EXPECT_NE(router->HandleRequest(MakeRequest("/static2/hello.txt"))
-                .find("200 OK"),
+  EXPECT_NE(HandleRequest(*router, "/static2/hello.txt").find("200 OK"),
             std::string::npos);
-  EXPECT_NE(router->HandleRequest(MakeRequest("/echo")).find("200 OK"),
+  EXPECT_NE(HandleRequest(*router, "/echo").find("200 OK"),
             std::string::npos);
-  EXPECT_NE(router->HandleRequest(MakeRequest("/static1/missing.txt"))
+  EXPECT_NE(HandleRequest(*router, "/static1/missing.txt")
                 .find("404 Not Found"),
             std::string::npos);
 }
@@ -151,8 +158,7 @@ TEST(StaticHandlerConfigTest, TrailingSlashLocationServesFiles) {
       temp.root() + ";\n}\n");
 
   auto router = BuildRouter(config);
-  EXPECT_NE(router->HandleRequest(MakeRequest("/static/hello.txt"))
-                .find("200 OK"),
+  EXPECT_NE(HandleRequest(*router, "/static/hello.txt").find("200 OK"),
             std::string::npos);
 }
 
@@ -164,7 +170,7 @@ TEST(StaticHandlerConfigTest, RootLocationServesFiles) {
       temp.root() + ";\n}\n");
 
   auto router = BuildRouter(config);
-  EXPECT_NE(router->HandleRequest(MakeRequest("/hello.txt")).find("200 OK"),
+  EXPECT_NE(HandleRequest(*router, "/hello.txt").find("200 OK"),
             std::string::npos);
 }
 

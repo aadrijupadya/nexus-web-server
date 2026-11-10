@@ -10,8 +10,8 @@
 // The handler is bound to the URL prefix it is routed under (for example
 // "/static") and a root directory on disk (for example "./www"). A request
 // for "<prefix>/somefile.html" is served the file "<root>/somefile.html".
-// The RequestRouter passes the full original request to HandleRequest, so
-// the prefix is needed here to strip it back off the request path.
+// The RequestRouter passes the parsed request to handle_request(), so
+// the prefix is needed to strip it from the request target.
 //
 // Requests for missing or unreadable files, and requests that try to escape
 // the root directory with ".." or symlinks, get a 404 response. The served
@@ -27,8 +27,7 @@ class StaticFileHandler : public RequestHandler {
   // interpreted relative to root_directory.
   explicit StaticFileHandler(const std::string& root_directory);
 
-  std::string HandleRequest(const std::string& request) override;
-
+  Response handle_request(const Request& request) override;
   // Returns the value for the Content-Type header based on the extension
   // of the given path, e.g. ".html" -> "text/html". Unknown extensions
   // return "application/octet-stream". Exposed so it can be unit tested

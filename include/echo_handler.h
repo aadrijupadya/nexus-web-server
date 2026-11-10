@@ -3,10 +3,10 @@
 
 #include "request_handler.h"
 
+// Returns a 200 OK response containing the serialized HTTP request.
 class EchoHandler : public RequestHandler {
  public:
-  std::string HandleRequest(
-      const std::string& request) override;
+  Response handle_request(const Request& request) override;
 };
 
 #endif

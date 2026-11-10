@@ -1,11 +1,20 @@
 #include "echo_handler.h"
 
-#include <string>
+#include <boost/beast/http.hpp>
+#include <sstream>
 
-std::string EchoHandler::HandleRequest(
-    const std::string& request) {
-  return "HTTP/1.1 200 OK\r\n"
-         "Content-Type: text/plain\r\n"
-         "Content-Length: " + std::to_string(request.size()) +
-         "\r\nConnection: close\r\n\r\n" + request;
+Response EchoHandler::handle_request(const Request& request) {
+  Response response{http::status::ok, request.version()};
+
+  response.set(http::field::content_type, "text/plain");
+  response.keep_alive(false);
+
+  // Reconstruct the request from its structured representation.
+  // The original raw HTTP bytes are intentionally not retained.
+  std::ostringstream stream;
+  stream << request;
+  response.body() = stream.str();
+
+  response.prepare_payload();
+  return response;
 }

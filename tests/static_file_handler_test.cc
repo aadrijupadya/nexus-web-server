@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <sstream>
 #include <string>
 #include <stdexcept>
 #include <vector>
@@ -67,16 +68,27 @@ class StaticRoot {
   std::vector<std::string> directories_;
 };
 
-std::string MakeRequest(const std::string& path) {
-  return "GET " + path + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+Request MakeRequest(const std::string& path) {
+  Request request{http::verb::get, path, 11};
+  request.set(http::field::host, "localhost");
+  return request;
 }
 
-std::string StatusLine(const std::string& response) {
-  return response.substr(0, response.find("\r\n"));
+std::string Serialize(const Response& response) {
+  std::ostringstream stream;
+  stream << response;
+  return stream.str();
 }
 
-std::string Body(const std::string& response) {
-  return response.substr(response.find("\r\n\r\n") + 4);
+std::string StatusLine(const Response& response) {
+  return "HTTP/" + std::to_string(response.version() / 10) + "." +
+         std::to_string(response.version() % 10) + " " +
+         std::to_string(response.result_int()) + " " +
+         std::string(response.reason());
+}
+
+std::string Body(const Response& response) {
+  return response.body();
 }
 
 }  // namespace
@@ -86,11 +98,11 @@ TEST(StaticFileHandlerTest, ServesHtmlFileWithMimeAndBody) {
   root.WriteFile("index.html", "<html><body>hi</body></html>");
   StaticFileHandler handler(root.root(), "/static");
 
-  const std::string response =
-      handler.HandleRequest(MakeRequest("/static/index.html"));
+  const Response response =
+      handler.handle_request(MakeRequest("/static/index.html"));
 
   EXPECT_EQ(StatusLine(response), "HTTP/1.1 200 OK");
-  EXPECT_NE(response.find("Content-Type: text/html\r\n"), std::string::npos);
+  EXPECT_NE(Serialize(response).find("Content-Type: text/html\r\n"), std::string::npos);
   EXPECT_EQ(Body(response), "<html><body>hi</body></html>");
 }
 
@@ -99,9 +111,9 @@ TEST(StaticFileHandlerTest, ServesIndexForPrefixRoot) {
   root.WriteFile("index.html", "home page");
   StaticFileHandler handler(root.root(), "/static");
 
-  EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/static/"))),
+  EXPECT_EQ(Body(handler.handle_request(MakeRequest("/static/"))),
             "home page");
-  EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/static"))), "home page");
+  EXPECT_EQ(Body(handler.handle_request(MakeRequest("/static"))), "home page");
 }
 
 TEST(StaticFileHandlerTest, ServesTxtAndZipMimeTypes) {
@@ -110,12 +122,12 @@ TEST(StaticFileHandlerTest, ServesTxtAndZipMimeTypes) {
   root.WriteFile("data.zip", "PK\x03\x04 fake zip bytes");
   StaticFileHandler handler(root.root(), "/static");
 
-  const std::string txt = handler.HandleRequest(MakeRequest("/static/hello.txt"));
-  EXPECT_NE(txt.find("Content-Type: text/plain\r\n"), std::string::npos);
+  const Response txt = handler.handle_request(MakeRequest("/static/hello.txt"));
+  EXPECT_NE(Serialize(txt).find("Content-Type: text/plain\r\n"), std::string::npos);
   EXPECT_EQ(Body(txt), "plain text");
 
-  const std::string zip = handler.HandleRequest(MakeRequest("/static/data.zip"));
-  EXPECT_NE(zip.find("Content-Type: application/zip\r\n"), std::string::npos);
+  const Response zip = handler.handle_request(MakeRequest("/static/data.zip"));
+  EXPECT_NE(Serialize(zip).find("Content-Type: application/zip\r\n"), std::string::npos);
 }
 
 TEST(StaticFileHandlerTest, ServesJpegBytesUnchanged) {
@@ -126,9 +138,9 @@ TEST(StaticFileHandlerTest, ServesJpegBytesUnchanged) {
   StaticFileHandler handler(root.root(), "/static");
 
   for (const char* name : {"photo.jpg", "photo.jpeg"}) {
-    const std::string response =
-        handler.HandleRequest(MakeRequest(std::string("/static/") + name));
-    EXPECT_NE(response.find("Content-Type: image/jpeg\r\n"),
+    const Response response =
+        handler.handle_request(MakeRequest(std::string("/static/") + name));
+    EXPECT_NE(Serialize(response).find("Content-Type: image/jpeg\r\n"),
               std::string::npos);
     EXPECT_EQ(Body(response), jpeg_bytes);
   }
@@ -151,8 +163,8 @@ TEST(StaticFileHandlerTest, Returns404ForMissingFile) {
   StaticRoot root;
   StaticFileHandler handler(root.root(), "/static");
 
-  const std::string response =
-      handler.HandleRequest(MakeRequest("/static/missing.txt"));
+  const Response response =
+      handler.handle_request(MakeRequest("/static/missing.txt"));
 
   EXPECT_EQ(StatusLine(response), "HTTP/1.1 404 Not Found");
 }
@@ -166,7 +178,7 @@ TEST(StaticFileHandlerTest, BlocksPathTraversal) {
                            "/static/../../etc/passwd",
                            "/static/%2e%2e/secret.txt",
                            "/static/sub/../../secret.txt"}) {
-    const std::string response = handler.HandleRequest(MakeRequest(path));
+    const Response response = handler.handle_request(MakeRequest(path));
     EXPECT_EQ(StatusLine(response), "HTTP/1.1 404 Not Found") << path;
   }
 }
@@ -176,11 +188,11 @@ TEST(StaticFileHandlerTest, Returns404OutsideItsPrefix) {
   root.WriteFile("hello.txt", "hi");
   StaticFileHandler handler(root.root(), "/static");
 
-  EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest("/other/hello.txt"))),
+  EXPECT_EQ(StatusLine(handler.handle_request(MakeRequest("/other/hello.txt"))),
             "HTTP/1.1 404 Not Found");
   // A sibling prefix that merely starts with the same text must not match.
   EXPECT_EQ(
-      StatusLine(handler.HandleRequest(MakeRequest("/static2/hello.txt"))),
+      StatusLine(handler.handle_request(MakeRequest("/static2/hello.txt"))),
       "HTTP/1.1 404 Not Found");
 }
 
@@ -189,7 +201,7 @@ TEST(StaticFileHandlerTest, IgnoresQueryString) {
   root.WriteFile("hello.txt", "hi");
   StaticFileHandler handler(root.root(), "/static");
 
-  EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/static/hello.txt?v=2"))),
+  EXPECT_EQ(Body(handler.handle_request(MakeRequest("/static/hello.txt?v=2"))),
             "hi");
 }
 
@@ -201,9 +213,9 @@ TEST(StaticFileHandlerTest, MultipleInstancesServeDifferentRoots) {
   StaticFileHandler handler1(first.root(), "/static1");
   StaticFileHandler handler2(second.root(), "/static2");
 
-  EXPECT_EQ(Body(handler1.HandleRequest(MakeRequest("/static1/hello.txt"))),
+  EXPECT_EQ(Body(handler1.handle_request(MakeRequest("/static1/hello.txt"))),
             "from first root");
-  EXPECT_EQ(Body(handler2.HandleRequest(MakeRequest("/static2/hello.txt"))),
+  EXPECT_EQ(Body(handler2.handle_request(MakeRequest("/static2/hello.txt"))),
             "from second root");
 }
 
@@ -211,7 +223,7 @@ TEST(StaticFileHandlerTest, Returns400ForMalformedRequest) {
   StaticRoot root;
   StaticFileHandler handler(root.root(), "/static");
 
-  EXPECT_EQ(StatusLine(handler.HandleRequest("not a request")),
+  EXPECT_EQ(StatusLine(handler.handle_request(MakeRequest("not a request"))),
             "HTTP/1.1 400 Bad Request");
 }
 
@@ -220,10 +232,10 @@ TEST(StaticFileHandlerTest, ContentLengthMatchesBody) {
   root.WriteFile("hello.txt", "1234567890");
   StaticFileHandler handler(root.root(), "/static");
 
-  const std::string response =
-      handler.HandleRequest(MakeRequest("/static/hello.txt"));
+  const Response response =
+      handler.handle_request(MakeRequest("/static/hello.txt"));
 
-  EXPECT_NE(response.find("Content-Length: 10\r\n"), std::string::npos);
+  EXPECT_NE(Serialize(response).find("Content-Length: 10\r\n"), std::string::npos);
   EXPECT_EQ(Body(response).size(), 10u);
 }
 
@@ -232,23 +244,29 @@ TEST(StaticFileHandlerTest, ServesEmptyAndBinaryFilesWithExactHeaders) {
   StaticFileHandler handler(root.root(), "/static");
   for (const std::string& bytes : {std::string(), std::string("a\0b\r\n", 5)}) {
     root.WriteFile("blob.bin", bytes);
-    const auto response = handler.HandleRequest(MakeRequest("/static/blob.bin"));
-    EXPECT_EQ(response, "HTTP/1.1 200 OK\r\n"
-                        "Content-Type: application/octet-stream\r\n"
-                        "Content-Length: " + std::to_string(bytes.size()) +
-                        "\r\nConnection: close\r\n\r\n" + bytes);
+    const auto response = handler.handle_request(MakeRequest("/static/blob.bin"));
+    EXPECT_EQ(response.result(), http::status::ok);
+    EXPECT_EQ(response[http::field::content_type], "application/octet-stream");
+    EXPECT_EQ(response[http::field::content_length], std::to_string(bytes.size()));
+    EXPECT_FALSE(response.keep_alive());
+    EXPECT_EQ(response.body(), bytes);
   }
 }
 
 TEST(StaticFileHandlerTest, ErrorResponsesHaveConsistentHeadersAndBodies) {
   StaticRoot root;
   StaticFileHandler handler(root.root(), "/static");
-  EXPECT_EQ(handler.HandleRequest(MakeRequest("/static/missing.txt")),
-            "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n"
-            "Content-Length: 14\r\nConnection: close\r\n\r\n404 Not Found\n");
-  EXPECT_EQ(handler.HandleRequest("invalid"),
-            "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n"
-            "Connection: close\r\n\r\n");
+  const Response missing = handler.handle_request(MakeRequest("/static/missing.txt"));
+  EXPECT_EQ(missing.result(), http::status::not_found);
+  EXPECT_EQ(missing[http::field::content_type], "text/plain");
+  EXPECT_EQ(missing.body(), "404 Not Found\n");
+  EXPECT_EQ(missing[http::field::content_length], "14");
+  EXPECT_FALSE(missing.keep_alive());
+
+  const Response invalid = handler.handle_request(MakeRequest("invalid"));
+  EXPECT_EQ(invalid.result(), http::status::bad_request);
+  EXPECT_TRUE(invalid.body().empty());
+  EXPECT_FALSE(invalid.keep_alive());
 }
 
 TEST(StaticFileHandlerTest, CoversRemainingMimeTypesAndExtensionBoundaries) {
@@ -268,10 +286,10 @@ TEST(StaticFileHandlerTest, CoversRemainingMimeTypesAndExtensionBoundaries) {
     // The directory-extension case tests lookup only.
     if (std::string(entry.first).find('/') != std::string::npos) continue;
     root.WriteFile(entry.first, "contents");
-    const auto response = handler.HandleRequest(
+    const auto response = handler.handle_request(
         MakeRequest(std::string("/static/") + entry.first));
     EXPECT_EQ(StatusLine(response), "HTTP/1.1 200 OK");
-    EXPECT_NE(response.find(std::string("Content-Type: ") + entry.second + "\r\n"),
+    EXPECT_NE(Serialize(response).find(std::string("Content-Type: ") + entry.second + "\r\n"),
               std::string::npos);
     EXPECT_EQ(Body(response), "contents");
   }
@@ -283,12 +301,12 @@ TEST(StaticFileHandlerTest, ServesNestedPathsAndDirectoryIndexes) {
   root.WriteFile("nested/index.html", "nested home");
   root.WriteFile("nested/hello world.txt", "nested file");
   StaticFileHandler handler(root.root(), "/static");
-  EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/static/nested/"))),
+  EXPECT_EQ(Body(handler.handle_request(MakeRequest("/static/nested/"))),
             "nested home");
-  EXPECT_EQ(Body(handler.HandleRequest(
+  EXPECT_EQ(Body(handler.handle_request(
       MakeRequest("/static//nested/./hello%20world.txt?x=1#fragment"))),
       "nested file");
-  EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest("/static/nested"))),
+  EXPECT_EQ(StatusLine(handler.handle_request(MakeRequest("/static/nested"))),
             "HTTP/1.1 404 Not Found");
 }
 
@@ -301,7 +319,7 @@ TEST(StaticFileHandlerTest, BlocksMixedAndEncodedTraversalComponents) {
                            "/static/%2e./hello.txt",
                            "/static/nested%2f..%2fhello.txt",
                            "/static/..%2Fhello.txt"}) {
-    EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest(path))),
+    EXPECT_EQ(StatusLine(handler.handle_request(MakeRequest(path))),
               "HTTP/1.1 404 Not Found") << path;
   }
 }
@@ -325,8 +343,8 @@ TEST(StaticFileHandlerTest, RootAndEmptyPrefixesServeFullRequestPaths) {
   root.WriteFile("hello.txt", "hello");
   for (const char* prefix : {"", "/"}) {
     StaticFileHandler handler(root.root(), prefix);
-    EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/"))), "home") << prefix;
-    EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/hello.txt"))), "hello")
+    EXPECT_EQ(Body(handler.handle_request(MakeRequest("/"))), "home") << prefix;
+    EXPECT_EQ(Body(handler.handle_request(MakeRequest("/hello.txt"))), "hello")
         << prefix;
   }
 }
@@ -337,7 +355,7 @@ TEST(StaticFileHandlerTest, RejectsNullBytesInsteadOfTruncatingFilePaths) {
   StaticFileHandler handler(root.root(), "/static");
   for (const std::string& path : {std::string("/static/hello.txt%00.jpg"),
                                  std::string("/static/hello.txt\0.jpg", 22)}) {
-    EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest(path))),
+    EXPECT_EQ(StatusLine(handler.handle_request(MakeRequest(path))),
               "HTTP/1.1 404 Not Found");
   }
 }
@@ -350,9 +368,9 @@ TEST(StaticFileHandlerTest, BlocksSymlinksToFilesAndDirectoriesOutsideRoot) {
   root.MakeSymlink("directory", outside.root());
   StaticFileHandler handler(root.root(), "/static");
   for (const char* path : {"/static/file.txt", "/static/directory/secret.txt"}) {
-    const auto response = handler.HandleRequest(MakeRequest(path));
+    const auto response = handler.handle_request(MakeRequest(path));
     EXPECT_EQ(StatusLine(response), "HTTP/1.1 404 Not Found") << path;
-    EXPECT_EQ(response.find("private"), std::string::npos);
+    EXPECT_EQ(Serialize(response).find("private"), std::string::npos);
   }
 }
 
@@ -363,7 +381,7 @@ TEST(StaticFileHandlerTest, AllowsSymlinksWithinRootAndSymlinkedRoot) {
   root.MakeSymlink("alias.txt", "hello.txt");
   aliases.MakeSymlink("root", root.root());
   StaticFileHandler handler(aliases.root() + "/root", "/static");
-  EXPECT_EQ(Body(handler.HandleRequest(MakeRequest("/static/alias.txt"))),
+  EXPECT_EQ(Body(handler.handle_request(MakeRequest("/static/alias.txt"))),
             "public");
 }
 
@@ -374,7 +392,7 @@ TEST(StaticFileHandlerTest, RejectsSiblingDirectorySharingRootName) {
   parent.WriteFile("public-other/secret.txt", "private");
   parent.MakeSymlink("public/link", "../public-other");
   StaticFileHandler handler(parent.root() + "/public", "/static");
-  EXPECT_EQ(StatusLine(handler.HandleRequest(MakeRequest("/static/link/secret.txt"))),
+  EXPECT_EQ(StatusLine(handler.handle_request(MakeRequest("/static/link/secret.txt"))),
             "HTTP/1.1 404 Not Found");
 }
 
@@ -386,6 +404,6 @@ TEST(StaticFileHandlerTest, PreservesLiteralInvalidEscapesAndDecodesOnlyOnce) {
   }
   for (const char* path : {"/static/a%", "/static/a%2", "/static/a%GG",
                            "/static/%252e%252e"}) {
-    EXPECT_EQ(Body(handler.HandleRequest(MakeRequest(path))), "literal") << path;
+    EXPECT_EQ(Body(handler.handle_request(MakeRequest(path))), "literal") << path;
   }
 }

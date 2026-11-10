@@ -1,3 +1,4 @@
+
 #include "static_file_handler.h"
 
 #include <sys/stat.h>
@@ -5,8 +6,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
-#include <memory>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -33,49 +34,52 @@ int HexValue(char c) {
   return c - 'A' + 10;
 }
 
-// Decodes %XX escapes so that encoded traversal attempts such as
-// "/static/%2e%2e/secret" are caught by the same ".." check as plain ones.
-// A '%' that is not followed by two hex digits is left as-is.
+// Decode percent-encoded characters so encoded traversal attempts
+// are caught by the same checks as ordinary ".." components.
 std::string UrlDecode(const std::string& text) {
   std::string decoded;
   decoded.reserve(text.size());
+
   for (size_t i = 0; i < text.size(); ++i) {
-    if (text[i] == '%' && i + 2 < text.size() && IsHexDigit(text[i + 1]) &&
-        IsHexDigit(text[i + 2])) {
+    if (text[i] == '%' && i + 2 < text.size() &&
+        IsHexDigit(text[i + 1]) && IsHexDigit(text[i + 2])) {
       decoded.push_back(
-          static_cast<char>(HexValue(text[i + 1]) * 16 + HexValue(text[i + 2])));
+          static_cast<char>(HexValue(text[i + 1]) * 16 +
+                            HexValue(text[i + 2])));
       i += 2;
     } else {
       decoded.push_back(text[i]);
     }
   }
+
   return decoded;
 }
 
-// Splits a path on '/', dropping empty components and "." components.
-// Returns false if any component is "..": callers treat that as an attempt
-// to escape the served root directory.
+// Split a path into components, rejecting parent-directory traversal.
 bool SplitPathComponents(const std::string& path,
                          std::vector<std::string>* components) {
   std::string current;
+
   for (size_t i = 0; i <= path.size(); ++i) {
     if (i == path.size() || path[i] == '/') {
       if (current == "..") {
         return false;
       }
+
       if (!current.empty() && current != ".") {
         components->push_back(current);
       }
+
       current.clear();
     } else {
       current.push_back(path[i]);
     }
   }
+
   return true;
 }
 
-// Keep prefix matching separate from filesystem path resolution. The root
-// prefix already consumes the leading slash and needs no further stripping.
+// Strip the configured URL prefix before resolving the filesystem path.
 bool StripPrefix(const std::string& target, const std::string& prefix,
                  std::string* relative) {
   if (prefix.empty() || prefix == "/") {
@@ -87,32 +91,47 @@ bool StripPrefix(const std::string& target, const std::string& prefix,
   } else {
     return false;
   }
+
   return true;
 }
 
-std::string JoinPath(const std::string& directory, const std::string& name) {
-  if (directory.empty()) return name;
+std::string JoinPath(const std::string& directory,
+                     const std::string& name) {
+  if (directory.empty()) {
+    return name;
+  }
+
   return directory + (directory.back() == '/' ? "" : "/") + name;
 }
 
 bool CanonicalPath(const std::string& path, std::string* resolved) {
   std::unique_ptr<char, decltype(&std::free)> canonical(
       realpath(path.c_str(), nullptr), &std::free);
-  if (!canonical) return false;
+
+  if (!canonical) {
+    return false;
+  }
+
   *resolved = canonical.get();
   return true;
 }
 
-// Resolve symlinks before checking containment. A trailing slash on the root
-// prevents sibling directories (e.g. www-other) from passing a www check.
+// Resolve symlinks and ensure the resolved file stays inside the root.
 // The served filesystem must not be concurrently modified by untrusted users.
-bool ResolveFilePath(const std::string& root, const std::string& relative,
-                     std::string* file_path, std::string* resolved_path) {
-  // POSIX path APIs stop at NUL, whereas std::string does not.
-  if (relative.find('\0') != std::string::npos) return false;
+bool ResolveFilePath(const std::string& root,
+                     const std::string& relative,
+                     std::string* file_path,
+                     std::string* resolved_path) {
+  // POSIX path APIs terminate at NUL.
+  if (relative.find('\0') != std::string::npos) {
+    return false;
+  }
 
   std::vector<std::string> components;
-  if (!SplitPathComponents(relative, &components)) return false;
+  if (!SplitPathComponents(relative, &components)) {
+    return false;
+  }
+
   if (components.empty() || relative.back() == '/') {
     components.push_back("index.html");
   }
@@ -127,54 +146,79 @@ bool ResolveFilePath(const std::string& root, const std::string& relative,
       !CanonicalPath(*file_path, resolved_path)) {
     return false;
   }
+
   const std::string root_prefix = JoinPath(resolved_root, "");
-  return resolved_path->compare(0, root_prefix.size(), root_prefix) == 0;
+
+  return resolved_path->compare(
+      0, root_prefix.size(), root_prefix) == 0;
 }
 
 bool IsRegularFile(const std::string& path) {
   struct stat info;
+
   if (stat(path.c_str(), &info) != 0) {
     return false;
   }
+
   return S_ISREG(info.st_mode);
 }
 
-std::string MakeResponse(const std::string& status,
-                         const std::string& content_type,
-                         const std::string& body) {
-  return "HTTP/1.1 " + status + "\r\n" +
-         "Content-Type: " + content_type + "\r\n" +
-         "Content-Length: " + std::to_string(body.size()) + "\r\n" +
-         "Connection: close\r\n\r\n" + body;
+// Construct a structured HTTP response.
+// Serialization is handled by the session, not by the handler.
+Response MakeResponse(http::status status,
+                      const std::string& content_type,
+                      const std::string& body,
+                      unsigned version) {
+  Response response{status, version};
+
+  response.set(http::field::content_type, content_type);
+  response.keep_alive(false);
+  response.body() = body;
+  response.prepare_payload();
+
+  return response;
 }
 
-std::string NotFoundResponse() {
-  return MakeResponse("404 Not Found", "text/plain", "404 Not Found\n");
+Response NotFoundResponse(unsigned version) {
+  return MakeResponse(
+      http::status::not_found,
+      "text/plain",
+      "404 Not Found\n",
+      version);
 }
 
-std::string BadRequestResponse() {
-  return "HTTP/1.1 400 Bad Request\r\n"
-         "Content-Length: 0\r\n"
-         "Connection: close\r\n\r\n";
+Response BadRequestResponse(unsigned version) {
+  return MakeResponse(
+      http::status::bad_request,
+      "text/plain",
+      "",
+      version);
 }
 
 }  // namespace
 
-StaticFileHandler::StaticFileHandler(const std::string& root_directory,
-                                     const std::string& url_prefix)
-    : root_directory_(root_directory), url_prefix_(url_prefix) {}
+StaticFileHandler::StaticFileHandler(
+    const std::string& root_directory,
+    const std::string& url_prefix)
+    : root_directory_(root_directory),
+      url_prefix_(url_prefix) {}
 
-StaticFileHandler::StaticFileHandler(const std::string& root_directory)
+StaticFileHandler::StaticFileHandler(
+    const std::string& root_directory)
     : StaticFileHandler(root_directory, "") {}
 
-std::string StaticFileHandler::MimeTypeForPath(const std::string& path) {
+std::string StaticFileHandler::MimeTypeForPath(
+    const std::string& path) {
   const size_t slash = path.find_last_of('/');
   const size_t dot = path.find_last_of('.');
-  if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) {
+
+  if (dot == std::string::npos ||
+      (slash != std::string::npos && dot < slash)) {
     return "application/octet-stream";
   }
 
   const std::string extension = ToLower(path.substr(dot));
+
   if (extension == ".html" || extension == ".htm") return "text/html";
   if (extension == ".txt") return "text/plain";
   if (extension == ".css") return "text/css";
@@ -188,17 +232,21 @@ std::string StaticFileHandler::MimeTypeForPath(const std::string& path) {
   if (extension == ".pdf") return "application/pdf";
   if (extension == ".zip") return "application/zip";
   if (extension == ".xml") return "application/xml";
+
   return "application/octet-stream";
 }
 
-std::string StaticFileHandler::HandleRequest(const std::string& request) {
-  std::istringstream stream(request);
-  std::string method, target, version;
-  if (!(stream >> method >> target >> version) || target.empty() ||
-      target[0] != '/') {
+Response StaticFileHandler::handle_request(
+    const Request& request) {
+  // The session has already parsed the HTTP request.
+  // No need to parse a raw request line.
+  std::string target(request.target());
+
+  if (target.empty() || target[0] != '/') {
     BOOST_LOG_TRIVIAL(warning)
-        << "StaticFileHandler: malformed request, returning 400";
-    return BadRequestResponse();
+        << "StaticFileHandler: invalid request target, returning 400";
+
+    return BadRequestResponse(request.version());
   }
 
   // Query strings and fragments are not part of the file path.
@@ -206,37 +254,57 @@ std::string StaticFileHandler::HandleRequest(const std::string& request) {
   target = UrlDecode(target);
 
   std::string relative;
+
   if (!StripPrefix(target, url_prefix_, &relative)) {
-    BOOST_LOG_TRIVIAL(warning) << "StaticFileHandler: request path " << target
-                               << " is outside prefix " << url_prefix_
-                               << ", returning 404";
-    return NotFoundResponse();
+    BOOST_LOG_TRIVIAL(warning)
+        << "StaticFileHandler: request path " << target
+        << " is outside prefix " << url_prefix_
+        << ", returning 404";
+
+    return NotFoundResponse(request.version());
   }
 
-  std::string file_path, resolved_path;
-  if (!ResolveFilePath(root_directory_, relative, &file_path, &resolved_path) ||
+  std::string file_path;
+  std::string resolved_path;
+
+  if (!ResolveFilePath(
+          root_directory_, relative, &file_path, &resolved_path) ||
       !IsRegularFile(resolved_path)) {
     BOOST_LOG_TRIVIAL(warning)
         << "StaticFileHandler: missing or unsafe request path, returning 404";
-    return NotFoundResponse();
+
+    return NotFoundResponse(request.version());
   }
 
-  // Open the checked canonical path, retaining the requested extension for MIME
-  // lookup so an in-root symlink does not change the response's content type.
+  // Open the checked canonical path.
+  // Use the requested extension for MIME detection.
   std::ifstream file(resolved_path, std::ios::binary);
+
   if (!file) {
-    BOOST_LOG_TRIVIAL(warning) << "StaticFileHandler: could not open "
-                               << file_path << ", returning 404";
-    return NotFoundResponse();
+    BOOST_LOG_TRIVIAL(warning)
+        << "StaticFileHandler: could not open "
+        << file_path << ", returning 404";
+
+    return NotFoundResponse(request.version());
   }
+
   std::ostringstream contents;
   contents << file.rdbuf();
+
   if (file.bad()) {
-    BOOST_LOG_TRIVIAL(error) << "StaticFileHandler: error reading "
-                             << file_path << ", returning 404";
-    return NotFoundResponse();
+    BOOST_LOG_TRIVIAL(error)
+        << "StaticFileHandler: error reading "
+        << file_path << ", returning 404";
+
+    return NotFoundResponse(request.version());
   }
 
-  BOOST_LOG_TRIVIAL(info) << "StaticFileHandler: served " << file_path;
-  return MakeResponse("200 OK", MimeTypeForPath(file_path), contents.str());
+  BOOST_LOG_TRIVIAL(info)
+      << "StaticFileHandler: served " << file_path;
+
+  return MakeResponse(
+      http::status::ok,
+      MimeTypeForPath(file_path),
+      contents.str(),
+      request.version());
 }

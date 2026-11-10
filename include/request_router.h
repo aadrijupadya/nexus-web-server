@@ -1,3 +1,4 @@
+
 #ifndef REQUEST_ROUTER_H
 #define REQUEST_ROUTER_H
 
@@ -8,19 +9,19 @@
 #include <vector>
 
 class RequestRouter : public RequestHandler {
-public:
-    void AddRoute(const std::string& path,
-                  std::shared_ptr<RequestHandler> handler);
+ public:
+  void AddRoute(const std::string& path,
+                std::shared_ptr<RequestHandler> handler);
 
-    std::string HandleRequest(const std::string& request) override;
+  Response handle_request(const Request& request) override;
 
-private:
-    struct Route {
-        std::string path;
-        std::shared_ptr<RequestHandler> handler;
-    };
+ private:
+  struct Route {
+    std::string path;
+    std::shared_ptr<RequestHandler> handler;
+  };
 
-    std::vector<Route> routes_;
+  std::vector<Route> routes_;
 };
 
 #endif
