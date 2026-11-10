@@ -20,7 +20,6 @@
 #include "logger.h"
 #include "server.h"
 #include "handler_config.h"
-#include "echo_handler.h"
 
 
 int main(int argc, char* argv[])
@@ -62,24 +61,23 @@ int main(int argc, char* argv[])
       return 1;
     }
 
-    // Build request handlers from location blocks.
+    // Startup requires a configured "/" location. Unmatched requests
+    // are handled by that route, so the server never installs a
+    // fallback handler of its own.
+    if (!HasRootLocation(config))
+    {
+      BOOST_LOG_TRIVIAL(error)
+          << "Config must define a location / handler, e.g. "
+             "\"location / { handler not_found; }\"";
+      std::cerr << "Config must define a location / handler, e.g. "
+                   "\"location / { handler not_found; }\"\n";
+      return 1;
+    }
+
+    // Build the routing table once from the location blocks. Invalid
+    // configuration is rejected here, before the server starts
+    // listening.
     auto router = BuildRouter(config);
-
-    // Preserve legacy echo behavior when no locations are configured.
-    bool has_locations = false;
-    for (const auto& stmt : config.statements_)
-    {
-      if (!stmt->tokens_.empty() && stmt->tokens_[0] == "location")
-      {
-        has_locations = true;
-        break;
-      }
-    }
-
-    if (!has_locations)
-    {
-      router->AddRoute("/", std::make_shared<EchoHandler>());
-    }
 
     boost::asio::io_service io_service;
 

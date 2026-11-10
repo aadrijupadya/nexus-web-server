@@ -20,7 +20,9 @@ fi
 
 WORKDIR="$(mktemp -d)"
 CONFIG="${WORKDIR}/test_config"
-printf 'port %s;\n' "$PORT" > "$CONFIG"
+# Startup requires a configured "/" location; echo there keeps the
+# byte-exact echo checks working.
+printf 'port %s;\n\nlocation / {\n    handler echo;\n}\n' "$PORT" > "$CONFIG"
 
 SERVER_LOG="${WORKDIR}/server.log"
 "$BINARY" "$CONFIG" > "$SERVER_LOG" 2>&1 &

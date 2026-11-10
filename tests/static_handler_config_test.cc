@@ -66,7 +66,7 @@ TEST(StaticHandlerConfigTest, CreatesStaticHandlerWithRootDirective) {
   TempRoot temp;
   auto config = ParseConfig(
       "location /static {\n"
-      "  handler StaticFileHandler;\n"
+      "  handler static;\n"
       "  root " +
       temp.root() +
       ";\n"
@@ -81,28 +81,17 @@ TEST(StaticHandlerConfigTest, CreatesStaticHandlerWithRootDirective) {
   EXPECT_NE(response.find("Content-Type: text/plain"), std::string::npos);
 }
 
-TEST(StaticHandlerConfigTest, AcceptsInlineRoot) {
-  TempRoot temp;
-  auto config = ParseConfig("location /static {\n  handler StaticFileHandler " +
-                            temp.root() + ";\n}\n");
-
-  auto router = BuildRouter(config);
-
-  EXPECT_NE(HandleRequest(*router, "/static/hello.txt").find("200 OK"),
-            std::string::npos);
-}
-
 TEST(StaticHandlerConfigTest, MultipleStaticHandlersUseDifferentRoots) {
   TempRoot first;
   TempRoot second;
   auto config = ParseConfig(
-      "location /static1 {\n  handler StaticFileHandler;\n  root " +
+      "location /static1 {\n  handler static;\n  root " +
       first.root() +
       ";\n}\n"
-      "location /static2 {\n  handler StaticFileHandler;\n  root " +
+      "location /static2 {\n  handler static;\n  root " +
       second.root() +
       ";\n}\n"
-      "location /echo {\n  handler EchoHandler;\n}\n");
+      "location /echo {\n  handler echo;\n}\n");
 
   auto router = BuildRouter(config);
 
@@ -120,7 +109,7 @@ TEST(StaticHandlerConfigTest, MultipleStaticHandlersUseDifferentRoots) {
 TEST(StaticHandlerConfigTest, RejectsStaticHandlerWithoutRoot) {
   auto config = ParseConfig(R"(
       location /static {
-          handler StaticFileHandler;
+          handler static;
       }
   )");
 
@@ -130,7 +119,7 @@ TEST(StaticHandlerConfigTest, RejectsStaticHandlerWithoutRoot) {
 TEST(StaticHandlerConfigTest, RejectsRootOnEchoHandler) {
   auto config = ParseConfig(R"(
       location /echo {
-          handler EchoHandler;
+          handler echo;
           root /tmp;
       }
   )");
@@ -141,7 +130,7 @@ TEST(StaticHandlerConfigTest, RejectsRootOnEchoHandler) {
 TEST(StaticHandlerConfigTest, RejectsDuplicateRoot) {
   auto config = ParseConfig(R"(
       location /static {
-          handler StaticFileHandler;
+          handler static;
           root /tmp;
           root /var;
       }
@@ -154,7 +143,7 @@ TEST(StaticHandlerConfigTest, RejectsDuplicateRoot) {
 TEST(StaticHandlerConfigTest, TrailingSlashLocationServesFiles) {
   TempRoot temp;
   auto config = ParseConfig(
-      "location /static/ {\n  handler StaticFileHandler;\n  root " +
+      "location /static/ {\n  handler static;\n  root " +
       temp.root() + ";\n}\n");
 
   auto router = BuildRouter(config);
@@ -166,7 +155,7 @@ TEST(StaticHandlerConfigTest, TrailingSlashLocationServesFiles) {
 TEST(StaticHandlerConfigTest, RootLocationServesFiles) {
   TempRoot temp;
   auto config = ParseConfig(
-      "location / {\n  handler StaticFileHandler;\n  root " +
+      "location / {\n  handler static;\n  root " +
       temp.root() + ";\n}\n");
 
   auto router = BuildRouter(config);
@@ -176,7 +165,7 @@ TEST(StaticHandlerConfigTest, RootLocationServesFiles) {
 
 TEST(StaticHandlerConfigTest, RejectsDuplicateLocationDifferingByTrailingSlash) {
   auto config = ParseConfig(
-      "location /echo {\n  handler EchoHandler;\n}\n"
-      "location /echo/ {\n  handler EchoHandler;\n}\n");
+      "location /echo {\n  handler echo;\n}\n"
+      "location /echo/ {\n  handler echo;\n}\n");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }

@@ -1,15 +1,19 @@
 port 80;
 
 location /echo {
-    handler EchoHandler;
+    handler echo;
 }
 
 location /static {
-    handler StaticFileHandler;
+    handler static;
     root /usr/src/project/www;
 }
 
 location /static2 {
-    handler StaticFileHandler;
+    handler static;
     root /usr/src/project/www2;
+}
+
+location / {
+    handler not_found;
 }

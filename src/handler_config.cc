@@ -1,7 +1,5 @@
-
 #include "handler_config.h"
-#include "echo_handler.h"
-#include "static_file_handler.h"
+#include "handler_factory.h"
 
 #include <memory>
 #include <set>
@@ -21,35 +19,58 @@ int ParsePortValue(const std::string& text) {
   return (value >= 1 && value <= 65535) ? value : -1;
 }
 
-// True if the token is empty or only a pair of matching quotes ("" or '').
-bool IsBlankToken(const std::string& text) {
-  if (text.empty()) return true;
-  return text.size() == 2 && (text[0] == '"' || text[0] == '\'') &&
-         text[1] == text[0];
+// True if any statement in the block, at any depth, is a "port"
+// directive. Only a top-level port is valid, so a nested one rejects
+// the whole config.
+bool HasNestedPort(const NginxConfig& config) {
+  for (const auto& stmt : config.statements_) {
+    if (!stmt->tokens_.empty() && stmt->tokens_[0] == "port") return true;
+    if (stmt->child_block_ && HasNestedPort(*stmt->child_block_)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace
 
 PortStatus FindPort(const NginxConfig& config, int* port) {
+  bool found = false;
   for (const auto& stmt : config.statements_) {
     if (!stmt->tokens_.empty() && stmt->tokens_[0] == "port") {
-      if (stmt->tokens_.size() != 2) return PortStatus::kInvalid;
+      // A port statement must be a plain "port <number>;" directive.
+      // The parser accepts "port 8080 { port 9999; }" as a two-token
+      // statement with a child block, so reject the block form too.
+      if (stmt->tokens_.size() != 2 || stmt->child_block_) {
+        return PortStatus::kInvalid;
+      }
       int value = ParsePortValue(stmt->tokens_[1]);
       if (value == -1) return PortStatus::kInvalid;
+      if (found) return PortStatus::kInvalid;
+      found = true;
       *port = value;
-      return PortStatus::kOk;
+      continue;
     }
-    if (stmt->child_block_) {
-      PortStatus status = FindPort(*stmt->child_block_, port);
-      if (status != PortStatus::kMissing) return status;
+    if (stmt->child_block_ && HasNestedPort(*stmt->child_block_)) {
+      return PortStatus::kInvalid;
     }
   }
-  return PortStatus::kMissing;
+  return found ? PortStatus::kOk : PortStatus::kMissing;
 }
 
 int GetPort(const NginxConfig& config) {
   int port = -1;
   return FindPort(config, &port) == PortStatus::kOk ? port : -1;
+}
+
+bool HasRootLocation(const NginxConfig& config) {
+  for (const auto& stmt : config.statements_) {
+    if (stmt->tokens_.size() == 2 && stmt->tokens_[0] == "location" &&
+        stmt->tokens_[1] == "/") {
+      return true;
+    }
+  }
+  return false;
 }
 
 std::shared_ptr<RequestRouter> BuildRouter(const NginxConfig& config)
@@ -82,73 +103,38 @@ std::shared_ptr<RequestRouter> BuildRouter(const NginxConfig& config)
       throw std::runtime_error("Duplicate location " + path);
     }
 
-    bool found_handler = false;
+    // Each location needs exactly one well-formed "handler <type>;"
+    // directive. Positional handler arguments, such as a root after
+    // the type, are no longer accepted; handler options live in
+    // their own named directives. The factory reads those options
+    // out of the block and builds the handler.
     std::string handler_type;
-    std::string handler_root;
-    bool found_root = false;
-
+    bool found_handler = false;
     for (const auto& child : stmt->child_block_->statements_) {
-      if (child->tokens_.empty()) {
+      if (child->tokens_.empty() || child->tokens_[0] != "handler") {
         continue;
       }
-
-      if (child->tokens_[0] == "handler") {
-        if (found_handler || child->tokens_.size() < 2 ||
-            child->tokens_.size() > 3) {
-          throw std::runtime_error("Invalid handler directive");
-        }
-
-        handler_type = child->tokens_[1];
-
-        // Also accept the root inline, as in:
-        //   handler StaticFileHandler /path/to/root;
-        if (child->tokens_.size() == 3) {
-          if (found_root) {
-            throw std::runtime_error("Duplicate root for " + path);
-          }
-          handler_root = child->tokens_[2];
-          found_root = true;
-        }
-
-        found_handler = true;
-        continue;
+      if (found_handler) {
+        throw std::runtime_error("Duplicate handler directive for " + path);
       }
-
-      if (child->tokens_[0] == "root") {
-        if (found_root || child->tokens_.size() != 2) {
-          throw std::runtime_error("Invalid root directive");
-        }
-
-        handler_root = child->tokens_[1];
-        found_root = true;
-        continue;
+      // A handler directive must be a plain "handler <type>;"
+      // statement. A child block such as "handler not_found {}" is
+      // not a valid handler option and must be rejected here.
+      if (child->tokens_.size() != 2 || child->child_block_) {
+        throw std::runtime_error("Malformed handler directive for " + path +
+            ": expected \"handler <type>;\"");
       }
+      handler_type = child->tokens_[1];
+      found_handler = true;
     }
 
     if (!found_handler) {
       throw std::runtime_error("Missing handler for " + path);
     }
 
-    if (handler_type == "EchoHandler") {
-      if (found_root) {
-        throw std::runtime_error(
-            "EchoHandler does not take a root for " + path);
-      }
-      router->AddRoute(route_path, std::make_shared<EchoHandler>());
-    } else if (handler_type == "StaticFileHandler") {
-      if (!found_root || IsBlankToken(handler_root)) {
-        throw std::runtime_error(
-            "StaticFileHandler requires a root for " + path);
-      }
-      // A handler at "/" serves the whole request path, so it gets an
-      // empty prefix; otherwise "//" would never match.
-      router->AddRoute(
-          route_path,
-          std::make_shared<StaticFileHandler>(
-              handler_root, route_path == "/" ? "" : route_path));
-    } else {
-      throw std::runtime_error("Unknown handler: " + handler_type);
-    }
+    router->AddRoute(
+        route_path,
+        CreateHandler(handler_type, route_path, *stmt->child_block_));
   }
 
   return router;

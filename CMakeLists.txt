@@ -44,6 +44,8 @@ add_library(config_parser src/config_parser.cc)
 add_library(request_handlers
     src/echo_handler.cc
     src/static_file_handler.cc
+    src/not_found_handler.cc
+    src/handler_factory.cc
     src/request_router.cc
     src/handler_config.cc)
 
@@ -99,6 +101,11 @@ add_executable(handler_config_test tests/handler_config_test.cc)
 target_link_libraries(handler_config_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(handler_config_test)
 
+# Handler factory unit tests
+add_executable(handler_factory_test tests/handler_factory_test.cc)
+target_link_libraries(handler_factory_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(handler_factory_test)
+
 # Logger unit tests
 add_executable(logger_test tests/logger_test.cc)
 target_link_libraries(logger_test server_lib gtest_main)
@@ -132,7 +139,7 @@ set_tests_properties(server_lifecycle_integration_test PROPERTIES TIMEOUT 60)
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
     TARGETS webserver server_lib config_parser request_handlers
-    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test request_router_test handler_config_test logger_test)
+    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test request_router_test handler_config_test handler_factory_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.
@@ -157,3 +164,14 @@ add_test(
             "${CMAKE_CURRENT_BINARY_DIR}/invalid_port.conf"
 )
 set_tests_properties(WebserverInvalidPort PROPERTIES WILL_FAIL TRUE)
+
+# Create a config with a valid port and location but no "/" route.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/no_root_location.conf"
+     "port 8080;\nlocation /echo {\n  handler echo;\n}\n")
+
+add_test(
+    NAME WebserverMissingRootLocation
+    COMMAND $<TARGET_FILE:webserver>
+            "${CMAKE_CURRENT_BINARY_DIR}/no_root_location.conf"
+)
+set_tests_properties(WebserverMissingRootLocation PROPERTIES WILL_FAIL TRUE)

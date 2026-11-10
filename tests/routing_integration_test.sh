@@ -21,11 +21,15 @@ cat > "$CONFIG" <<CONFIG_EOF
 port $PORT;
 
 location /echo {
-    handler EchoHandler;
+    handler echo;
 }
 
 location /debug {
-    handler EchoHandler;
+    handler echo;
+}
+
+location / {
+    handler not_found;
 }
 CONFIG_EOF
 

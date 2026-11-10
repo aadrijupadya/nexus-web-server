@@ -114,7 +114,7 @@ printf 'port %s;\nlocation /echo {\n' "$PORT" > "$MALFORMED"
 expect_exit_1 "malformed config (unclosed location block)" "$MALFORMED"
 
 NO_PORT="${WORKDIR}/no_port.conf"
-printf 'location /echo {\n    handler EchoHandler;\n}\n' > "$NO_PORT"
+printf 'location /echo {\n    handler echo;\n}\n' > "$NO_PORT"
 expect_exit_1 "config with no port" "$NO_PORT"
 
 BIG_PORT="${WORKDIR}/big_port.conf"
@@ -122,8 +122,10 @@ printf 'port 99999;\n' > "$BIG_PORT"
 expect_exit_1 "config with out-of-range port" "$BIG_PORT"
 
 # --- Port conflict ----------------------------------------------------------
+# The good config serves echo at / so the readiness checks have an echo
+# route, and startup requires a configured "/" location.
 GOOD_CONFIG="${WORKDIR}/good.conf"
-printf 'port %s;\n' "$PORT" > "$GOOD_CONFIG"
+printf 'port %s;\n\nlocation / {\n    handler echo;\n}\n' "$PORT" > "$GOOD_CONFIG"
 
 start_server "$GOOD_CONFIG"
 if ! grep -q "Server listening on port $PORT" "$SERVER_LOG"; then

@@ -40,7 +40,7 @@ bool ParseSucceeds(const std::string& text) {
 TEST(HandlerConfigTest, CreatesEchoHandler) {
   auto config = ParseConfig(R"(
         location /echo {
-            handler EchoHandler;
+            handler echo;
         }
     )");
   auto router = BuildRouter(config);
@@ -52,16 +52,31 @@ TEST(HandlerConfigTest, CreatesEchoHandler) {
 TEST(HandlerConfigTest, SupportsMultipleLocations) {
   auto config = ParseConfig(R"(
         location /echo {
-            handler EchoHandler;
+            handler echo;
         }
         location /debug {
-            handler EchoHandler;
+            handler echo;
         }
     )");
   auto router = BuildRouter(config);
   EXPECT_NE(HandleRequest(*router, "/echo").find("200 OK"), std::string::npos);
   EXPECT_NE(HandleRequest(*router, "/debug").find("200 OK"), std::string::npos);
   EXPECT_NE(HandleRequest(*router, "/missing").find("404 Not Found"), std::string::npos);
+}
+
+TEST(HandlerConfigTest, CreatesNotFoundHandler) {
+  auto config = ParseConfig(R"(
+        location / {
+            handler not_found;
+        }
+    )");
+
+  auto router = BuildRouter(config);
+  auto response = HandleRequest(*router, "/anything");
+
+  EXPECT_NE(response.find("404 Not Found"), std::string::npos);
+  EXPECT_NE(response.find("Content-Type: text/plain"), std::string::npos);
+  EXPECT_NE(response.find("404 Not Found\n"), std::string::npos);
 }
 
 TEST(HandlerConfigTest, RejectsUnknownHandler) {
@@ -84,7 +99,7 @@ TEST(HandlerConfigTest, RejectsMissingHandler) {
 TEST(HandlerConfigTest, RejectsInvalidLocationPath) {
   auto config = ParseConfig(R"(
         location test {
-            handler EchoHandler;
+            handler echo;
         }
     )");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
@@ -93,8 +108,8 @@ TEST(HandlerConfigTest, RejectsInvalidLocationPath) {
 TEST(HandlerConfigTest, RejectsDuplicateHandlers) {
   auto config = ParseConfig(R"(
         location /test {
-            handler EchoHandler;
-            handler EchoHandler;
+            handler echo;
+            handler echo;
         }
     )");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
@@ -103,22 +118,22 @@ TEST(HandlerConfigTest, RejectsDuplicateHandlers) {
 TEST(HandlerConfigTest, RejectsMalformedLocationBlock) {
   auto config = ParseConfig(R"(
         location {
-            handler EchoHandler;
+            handler echo;
         }
     )");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
 TEST(HandlerConfigTest, ParserRejectsUnclosedLocationBlock) {
-  EXPECT_FALSE(ParseSucceeds("location /a {\n  handler EchoHandler;\n"));
+  EXPECT_FALSE(ParseSucceeds("location /a {\n  handler echo;\n"));
 }
 
 TEST(HandlerConfigTest, ParserRejectsExtraClosingBrace) {
-  EXPECT_FALSE(ParseSucceeds("location /a {\n  handler EchoHandler;\n}\n}\n"));
+  EXPECT_FALSE(ParseSucceeds("location /a {\n  handler echo;\n}\n}\n"));
 }
 
 TEST(HandlerConfigTest, ParserRejectsMissingSemicolonInBlock) {
-  EXPECT_FALSE(ParseSucceeds("location /a {\n  handler EchoHandler\n}\n"));
+  EXPECT_FALSE(ParseSucceeds("location /a {\n  handler echo\n}\n"));
 }
 
 TEST(HandlerConfigTest, RejectsLocationWithoutBlock) {
@@ -127,7 +142,7 @@ TEST(HandlerConfigTest, RejectsLocationWithoutBlock) {
 }
 
 TEST(HandlerConfigTest, RejectsLocationWithExtraTokens) {
-  auto config = ParseConfig("location /a /b {\n  handler EchoHandler;\n}\n");
+  auto config = ParseConfig("location /a /b {\n  handler echo;\n}\n");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
@@ -138,50 +153,53 @@ TEST(HandlerConfigTest, RejectsHandlerWithoutType) {
 
 TEST(HandlerConfigTest, RejectsHandlerWithTooManyArguments) {
   auto config = ParseConfig(
-      "location /a {\n  handler StaticFileHandler /tmp /var;\n}\n");
+      "location /a {\n  handler static /tmp /var;\n}\n");
+  EXPECT_THROW(BuildRouter(config), std::runtime_error);
+}
+
+// A handler directive with a child block parses as a two-token
+// statement, so the token check alone would accept it.
+TEST(HandlerConfigTest, RejectsHandlerDirectiveWithChildBlock) {
+  auto config = ParseConfig("location / {\n  handler not_found {}\n}\n");
+  EXPECT_THROW(BuildRouter(config), std::runtime_error);
+}
+
+// Positional roots are no longer accepted: a static handler needs its
+// root in a named "root" directive, not after the handler type.
+TEST(HandlerConfigTest, RejectsPositionalRoot) {
+  auto config = ParseConfig(
+      "location /a {\n  handler static /tmp;\n}\n");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
 TEST(HandlerConfigTest, RejectsRootWithoutValue) {
   auto config = ParseConfig(
-      "location /a {\n  handler StaticFileHandler;\n  root;\n}\n");
+      "location /a {\n  handler static;\n  root;\n}\n");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
 TEST(HandlerConfigTest, RejectsRootWithTooManyArguments) {
   auto config = ParseConfig(
-      "location /a {\n  handler StaticFileHandler;\n  root /tmp /var;\n}\n");
+      "location /a {\n  handler static;\n  root /tmp /var;\n}\n");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
 TEST(HandlerConfigTest, RejectsEmptyRoot) {
   auto config = ParseConfig(
-      "location /a {\n  handler StaticFileHandler;\n  root \"\";\n}\n");
-  EXPECT_THROW(BuildRouter(config), std::runtime_error);
-}
-
-TEST(HandlerConfigTest, RejectsRootDirectiveThenInlineRoot) {
-  auto config = ParseConfig(
-      "location /a {\n  root /tmp;\n  handler StaticFileHandler /var;\n}\n");
-  EXPECT_THROW(BuildRouter(config), std::runtime_error);
-}
-
-TEST(HandlerConfigTest, RejectsInlineRootThenRootDirective) {
-  auto config = ParseConfig(
-      "location /a {\n  handler StaticFileHandler /tmp;\n  root /var;\n}\n");
+      "location /a {\n  handler static;\n  root \"\";\n}\n");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
 TEST(HandlerConfigTest, RejectsDuplicateLocationPaths) {
   auto config = ParseConfig(
-      "location /echo {\n  handler EchoHandler;\n}\n"
-      "location /echo {\n  handler EchoHandler;\n}\n");
+      "location /echo {\n  handler echo;\n}\n"
+      "location /echo {\n  handler echo;\n}\n");
   EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
 TEST(HandlerConfigTest, AcceptsRootBeforeHandler) {
   auto config = ParseConfig(
-      "location /a {\n  root /tmp;\n  handler StaticFileHandler;\n}\n");
+      "location /a {\n  root /tmp;\n  handler static;\n}\n");
   EXPECT_NO_THROW(BuildRouter(config));
 }
 
@@ -195,10 +213,18 @@ TEST(HandlerConfigTest, EmptyConfigBuildsRouterThatReturns404) {
 TEST(HandlerConfigTest, IgnoresNonLocationTopLevelStatements) {
   auto config = ParseConfig(
       "port 8080;\nserver_name example;\n"
-      "location /echo {\n  handler EchoHandler;\n}\n");
+      "location /echo {\n  handler echo;\n}\n");
   auto router = BuildRouter(config);
   EXPECT_NE(HandleRequest(*router, "/echo").find("200 OK"),
             std::string::npos);
+}
+
+// Directives the factory does not know are rejected instead of being
+// silently ignored, so a typo fails at startup with the location.
+TEST(HandlerConfigTest, RejectsUnsupportedOptionInLocation) {
+    auto config = ParseConfig(
+        "location /a {\n  handler echo;\n  bogus x;\n}\n");
+    EXPECT_THROW(BuildRouter(config), std::runtime_error);
 }
 
 TEST(GetPortTest, ReadsValidPort) {
@@ -211,7 +237,7 @@ TEST(GetPortTest, AcceptsBoundaryPorts) {
 }
 
 TEST(GetPortTest, MissingPortReturnsMinusOne) {
-  EXPECT_EQ(GetPort(ParseConfig("location /e {\n  handler EchoHandler;\n}\n")), -1);
+  EXPECT_EQ(GetPort(ParseConfig("location /e {\n  handler echo;\n}\n")), -1);
   NginxConfig empty;
   EXPECT_EQ(GetPort(empty), -1);
 }
@@ -237,21 +263,26 @@ TEST(GetPortTest, IgnoresPortWithWrongArity) {
   EXPECT_EQ(GetPort(ParseConfig("port 8080 9090;\n")), -1);
 }
 
-TEST(GetPortTest, FirstPortStatementWins) {
-  EXPECT_EQ(GetPort(ParseConfig("port 8080;\nport 9090;\n")), 8080);
+// Only one top-level port is valid now; a second one rejects the config.
+TEST(GetPortTest, RejectsDuplicateTopLevelPorts) {
+  EXPECT_EQ(GetPort(ParseConfig("port 8080;\nport 9090;\n")), -1);
 }
 
-TEST(GetPortTest, FindsPortInNestedBlock) {
-  EXPECT_EQ(GetPort(ParseConfig("server {\n  port 7000;\n}\n")), 7000);
+// Only a top-level port counts; a port inside any nested block is
+// invalid, even when it is the only port in the config.
+TEST(GetPortTest, RejectsPortInNestedBlock) {
+  EXPECT_EQ(GetPort(ParseConfig("server {\n  port 7000;\n}\n")), -1);
+  EXPECT_EQ(GetPort(ParseConfig(
+      "location /e {\n  handler echo;\n  port 7000;\n}\n")), -1);
 }
 
 TEST(HandlerConfigTest, RejectsQuotedEmptyRootVariants) {
   auto single = ParseConfig(
-      "location /a {\n  handler StaticFileHandler;\n  root '';\n}\n");
+      "location /a {\n  handler static;\n  root '';\n}\n");
   EXPECT_THROW(BuildRouter(single), std::runtime_error);
 
   auto inline_root = ParseConfig(
-      "location /a {\n  handler StaticFileHandler \"\";\n}\n");
+      "location /a {\n  handler static \"\";\n}\n");
   EXPECT_THROW(BuildRouter(inline_root), std::runtime_error);
 }
 
@@ -285,9 +316,46 @@ TEST(FindPortTest, WrongArityPortIsInvalidEvenWhenValidPortFollows) {
             PortStatus::kInvalid);
 }
 
-TEST(FindPortTest, ValidNestedPortStillFound) {
+TEST(FindPortTest, RejectsNestedPort) {
   int port = -1;
   auto config = ParseConfig("server {\n  port 7000;\n}\n");
-  EXPECT_EQ(FindPort(config, &port), PortStatus::kOk);
-  EXPECT_EQ(port, 7000);
+  EXPECT_EQ(FindPort(config, &port), PortStatus::kInvalid);
+}
+
+TEST(FindPortTest, RejectsPortInsideLocationBlock) {
+  int port = -1;
+  auto config = ParseConfig(
+      "port 8080;\nlocation /e {\n  handler echo;\n  port 9090;\n}\n");
+  EXPECT_EQ(FindPort(config, &port), PortStatus::kInvalid);
+}
+
+TEST(FindPortTest, RejectsDuplicateTopLevelPorts) {
+  int port = -1;
+  auto config = ParseConfig("port 8080;\nport 9090;\n");
+  EXPECT_EQ(FindPort(config, &port), PortStatus::kInvalid);
+}
+
+// A port statement with a child block, such as
+// "port 8080 { port 9999; }", parses as a two-token statement and
+// must be rejected, not accepted as port 8080.
+TEST(FindPortTest, RejectsPortStatementWithChildBlock) {
+  int port = -1;
+  auto config = ParseConfig("port 8080 { port 9999; }\n");
+  EXPECT_EQ(FindPort(config, &port), PortStatus::kInvalid);
+  EXPECT_EQ(GetPort(config), -1);
+}
+
+TEST(HasRootLocationTest, DetectsRootLocation) {
+  EXPECT_TRUE(HasRootLocation(ParseConfig(
+      "port 8080;\nlocation / {\n  handler not_found;\n}\n")));
+  EXPECT_TRUE(HasRootLocation(ParseConfig(
+      "location /echo {\n  handler echo;\n}\n"
+      "location / {\n  handler not_found;\n}\n")));
+}
+
+TEST(HasRootLocationTest, ReportsMissingRootLocation) {
+  EXPECT_FALSE(HasRootLocation(ParseConfig(
+      "port 8080;\nlocation /echo {\n  handler echo;\n}\n")));
+  NginxConfig empty;
+  EXPECT_FALSE(HasRootLocation(empty));
 }

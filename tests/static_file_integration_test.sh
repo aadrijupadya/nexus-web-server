@@ -38,17 +38,21 @@ cat > "$CONFIG" <<CONFIG_EOF
 port $PORT;
 
 location /echo {
-    handler EchoHandler;
+    handler echo;
 }
 
 location /static {
-    handler StaticFileHandler;
+    handler static;
     root $WWW;
 }
 
 location /assets {
-    handler StaticFileHandler;
+    handler static;
     root $WWW2;
+}
+
+location / {
+    handler not_found;
 }
 CONFIG_EOF
 
