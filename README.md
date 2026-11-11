@@ -1,0 +1,190 @@
+# git-good web server
+
+A C++ HTTP server built on Boost (Asio, Beast, Log). It reads an Nginx-style config file, routes each request to a handler by URL prefix, and ships with three handlers: `echo`, `static`, and `not_found`.
+
+## Dependencies
+
+- A C++14 compiler and CMake 3.10 or newer
+- Boost 1.50+ with `system`, `log`, and `log_setup` (Boost.Log also needs `libboost-regex-dev`), linked statically
+- GoogleTest sources at `/usr/src/googletest`
+- `gcovr`, only for coverage reports
+
+The CS130 dev container (`docker/base.Dockerfile`) provides all of these. Outside it, CMake fails on the Boost or GoogleTest lookup.
+
+## Source layout
+
+- `include/`: headers. `http_types.h` (Request/Response), `request_handler.h` (handler interface), one header per handler, `handler_factory.h`, `request_router.h`, `config_parser.h`, `server.h`, `session.h`
+- `src/`: implementations and `server_main.cc` (entry point)
+- `tests/`: GoogleTest unit tests (`*_test.cc`) and integration scripts (`*_integration_test.sh`). See also `tests/README.md`
+- `my_config`: local config (port 8080, roots `./www` and `./www2`)
+- `docker_config`: config used in the Docker image (port 80)
+- `www/`, `www2/`: sample static content
+- `docker/`: `base.Dockerfile`, `Dockerfile`, `coverage.Dockerfile`, `cloudbuild.yaml`
+- `cmake/`: coverage report configuration
+- `release_latest.sh`: promotes the `:latest` image to `:release`
+
+Request flow: `Server` accepts a connection, `Session` parses the HTTP request into a `Request`, `RequestRouter` picks a handler, the handler returns a `Response`, and `Session` serializes and writes it.
+
+## Build, test, run
+
+Run these in the dev container. In-source builds are rejected.
+
+```bash
+mkdir -p build && cd build
+cmake ..
+make -j
+ctest --output-on-failure
+cd ..
+./build/bin/webserver my_config
+```
+
+The server listens on http://localhost:8080. Run it from the directory that contains the config and the static roots (the repository root): relative `root` paths in the config resolve against the server's working directory, not the config file's location. From another directory, use absolute roots.
+
+Try it:
+
+```bash
+curl -i localhost:8080/echo
+curl -i localhost:8080/static/index.html
+curl -i localhost:8080/nope
+```
+
+The first two return 200 and the last returns 404 from the `not_found` handler.
+
+Coverage: `cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage` (see `cmake/CodeCoverageReportConfig.cmake`).
+
+### Docker
+
+`docker/Dockerfile` builds in the `git-good:base` image and runs cmake, make, and ctest, so a failing test fails the image build. It then copies the `webserver` binary, `docker_config`, `www/`, and `www2/` into a slim image that runs `./webserver docker_config` on port 80. Any static directory referenced in `docker_config` must also be `COPY`ed in `docker/Dockerfile`. Cloud Build (`docker/cloudbuild.yaml`) builds, tests, and reports coverage after each merge to `main`.
+
+## Configuration
+
+Nginx-style syntax: statements end in `;`, blocks use `{ }`. The port is a top-level directive (no `server` block). Each handler is a `location` block.
+
+```
+port 8080;
+
+location /echo {
+    handler echo;
+}
+
+location /static {
+    handler static;
+    root ./www;
+}
+
+location / {
+    handler not_found;
+}
+```
+
+- `port` must be a valid nonzero port.
+- Every `location` needs a `handler` type: `echo`, `static`, or `not_found`.
+- `static` requires a `root` directive (relative or absolute).
+- The same handler type can appear on several locations with different options, e.g. `/static` and `/static2` with different roots.
+- A `/` location is required. The server refuses to start without one; `location / { handler not_found; }` is the usual choice.
+- Invalid config is rejected at startup, before the server listens.
+
+## Routing
+
+The router picks the handler whose location is the longest literal prefix of the request path. The query string and fragment are ignored for matching.
+
+- `/static/images/cat.jpg` goes to `/static` unless a longer location matches.
+- Matching is literal, not per path segment: `/echo2` matches `/echo`.
+- `StaticFileHandler` only serves paths equal to its prefix or continuing with `/`, so `/static2/x` reaching a `/static` handler returns 404.
+- Matching is case sensitive. Duplicate prefixes resolve to the first one added.
+
+## Handler API
+
+`include/http_types.h` defines the types (Boost.Beast):
+
+```cpp
+using Request  = http::request<http::string_body>;
+using Response = http::response<http::string_body>;
+```
+
+Every handler implements `include/request_handler.h`:
+
+```cpp
+class RequestHandler {
+ public:
+  virtual ~RequestHandler() = default;
+  virtual Response handle_request(const Request& request) = 0;
+};
+```
+
+- Handlers are created once at startup and serve every request for their location, so keep per-request state local to `handle_request()`.
+- Configuration comes through the constructor. There is no `Init()`. The factory reads config values; handlers never see the parsed config.
+- Report errors as a `Response` with the right status, not an exception.
+- Set `Content-Type`, fill `body()`, and call `prepare_payload()` so `Content-Length` is correct. `Session` serializes the response.
+
+Constructors: `EchoHandler()` and `NotFoundHandler()` take no arguments. `StaticFileHandler(root_directory, url_prefix)` takes the root first, then the URL prefix; a one-argument form takes only the root.
+
+## Worked example: adding a `health` handler
+
+This adds a handler that replies 200 OK with the body "ok". `not_found_handler.*` is the smallest real reference. For a handler with options, see how the `static` branch in `src/handler_factory.cc` reads `root`.
+
+1. `include/health_handler.h`
+
+```cpp
+#ifndef HEALTH_HANDLER_H
+#define HEALTH_HANDLER_H
+
+#include "request_handler.h"
+
+// Answers every request with 200 OK and the body "ok".
+class HealthHandler : public RequestHandler {
+ public:
+  Response handle_request(const Request& request) override;
+};
+
+#endif
+```
+
+2. `src/health_handler.cc`
+
+```cpp
+#include "health_handler.h"
+
+Response HealthHandler::handle_request(const Request& request) {
+  Response response{http::status::ok, request.version()};
+  response.set(http::field::content_type, "text/plain");
+  response.keep_alive(false);
+  response.body() = "ok";
+  response.prepare_payload();
+  return response;
+}
+```
+
+3. Build: add `src/health_handler.cc` to the `request_handlers` library in `CMakeLists.txt`.
+
+4. Factory: in `src/handler_factory.cc`, include `health_handler.h` and add a branch next to the `not_found` one, matching its option checks:
+
+```cpp
+if (handler_type == "health") {
+  return std::make_shared<HealthHandler>();
+}
+```
+
+The router and server do not change. Run `grep -rn "not_found" src include` to find any other place that lists valid handler types.
+
+5. Tests: create `tests/health_handler_test.cc` (copy `tests/not_found_handler_test.cc`), then add to `CMakeLists.txt`:
+
+```cmake
+add_executable(health_handler_test tests/health_handler_test.cc)
+target_link_libraries(health_handler_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(health_handler_test)
+```
+
+Also add `health_handler_test` to the `TESTS` list in `generate_coverage_report(...)`, and add a `CreatesHealthHandler` case to `tests/handler_factory_test.cc`.
+
+6. Config: add to `my_config` and `docker_config`:
+
+```
+location /health {
+    handler health;
+}
+```
+
+7. Integration test: add a request for `/health` to `tests/routing_integration_test.sh`.
+
+Every change should build and pass `ctest`. Cloud Build runs the full suite and coverage after each merge, and a broken build counts against the team.
