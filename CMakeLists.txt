@@ -91,15 +91,14 @@ add_executable(static_handler_config_test tests/static_handler_config_test.cc)
 target_link_libraries(static_handler_config_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(static_handler_config_test)
 
+# Not-found handler unit tests
+add_executable(not_found_handler_test tests/not_found_handler_test.cc)
+target_link_libraries(not_found_handler_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(not_found_handler_test)
+
 # Request router unit tests
 add_executable(request_router_test tests/request_router_test.cc)
 target_link_libraries(request_router_test PRIVATE request_handlers gtest_main)
-# The partial-segment regression test registers a real NotFoundHandler
-# as the "/" route. The handler is owned by the factory change, so it
-# is compiled into this test target only and not added to the handler
-# library here; that keeps this change from conflicting with the
-# factory change in CMakeLists.txt.
-target_sources(request_router_test PRIVATE src/not_found_handler.cc)
 gtest_discover_tests(request_router_test)
 
 # Handler configuration unit tests
@@ -145,7 +144,7 @@ set_tests_properties(server_lifecycle_integration_test PROPERTIES TIMEOUT 60)
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
     TARGETS webserver server_lib config_parser request_handlers
-    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test request_router_test handler_config_test handler_factory_test logger_test)
+    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test request_router_test handler_config_test handler_factory_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.
