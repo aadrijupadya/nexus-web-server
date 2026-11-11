@@ -5,9 +5,9 @@ A C++ HTTP server built on Boost (Asio, Beast, Log). It reads an Nginx-style con
 ## Dependencies
 
 - A C++14 compiler and CMake 3.10 or newer
-- Boost 1.50+ with `system`, `log`, and `log_setup` (Boost.Log also needs `libboost-regex-dev`), linked statically
+- Boost 1.66+ (1.83.0 used in base image) with `system`, `log`, and `log_setup` (Boost.Log also needs `libboost-regex-dev`), linked statically
 - GoogleTest sources at `/usr/src/googletest`
-- `gcovr`, only for coverage reports
+- `gcovr` (required for the documented coverage build)
 
 The CS130 dev container (`docker/base.Dockerfile`) provides all of these. Outside it, CMake fails on the Boost or GoogleTest lookup.
 
@@ -50,7 +50,7 @@ curl -i localhost:8080/nope
 
 The first two return 200 and the last returns 404 from the `not_found` handler.
 
-Coverage: `cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage` (see `cmake/CodeCoverageReportConfig.cmake`).
+Coverage: `(cd build && cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage)` (see `cmake/CodeCoverageReportConfig.cmake`). The generated report is output to `build/report/index.html`.
 
 ### Docker
 
@@ -91,7 +91,7 @@ The router picks the handler whose location is the longest literal prefix of the
 - `/static/images/cat.jpg` goes to `/static` unless a longer location matches.
 - Matching is literal, not per path segment: `/echo2` matches `/echo`.
 - `StaticFileHandler` only serves paths equal to its prefix or continuing with `/`, so `/static2/x` reaching a `/static` handler returns 404.
-- Matching is case sensitive. Duplicate prefixes resolve to the first one added.
+- Matching is case sensitive. Duplicate configured prefixes cause a startup error (note that `/static` and `/static/` are treated as the same configured location).
 
 ## Handler API
 
@@ -161,6 +161,7 @@ Response HealthHandler::handle_request(const Request& request) {
 
 ```cpp
 if (handler_type == "health") {
+  RequireNoOptions(handler_type, location, location_config);
   return std::make_shared<HealthHandler>();
 }
 ```
@@ -175,7 +176,7 @@ target_link_libraries(health_handler_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(health_handler_test)
 ```
 
-Also add `health_handler_test` to the `TESTS` list in `generate_coverage_report(...)`, and add a `CreatesHealthHandler` case to `tests/handler_factory_test.cc`.
+Also add `health_handler_test` to the `TESTS` list in `generate_coverage_report(...)`, and add a `CreatesHealthHandler` case to `tests/handler_factory_test. Add an invalid-option factory test alongside it.cc`.
 
 6. Config: add to `my_config` and `docker_config`:
 
@@ -185,6 +186,6 @@ location /health {
 }
 ```
 
-7. Integration test: add a request for `/health` to `tests/routing_integration_test.sh`.
+7. Integration test: add a `/health` location block to the temporary configuration generated inside `tests/routing_integration_test.sh`, and add a request assertion.
 
 Every change should build and pass `ctest`. Cloud Build runs the full suite and coverage after each merge, and a broken build counts against the team.
