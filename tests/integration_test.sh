@@ -1,7 +1,7 @@
 #!/bin/bash
 # Integration test for the webserver.
 # Starts the server on a test port with its own config, sends a raw GET
-# request, and checks the response is a byte-exact echo. Also checks that
+# request, and checks the echo response by parsing it (order-independent). Also checks that
 # oversized headers get the connection closed with no response.
 # Exits nonzero if any check fails.
 # Usage: integration_test.sh [path to webserver binary] (CTest passes it in)
@@ -70,29 +70,65 @@ send_request() {
 
 failures=0
 
-# --- Case 1: byte-exact echo of a normal GET request -----------------------
+# --- Case 1: echo of a normal GET request ----------------------------------
+# Parse the response instead of comparing bytes, so the test does not depend
+# on the order of the response headers.
 REQ="${WORKDIR}/request.txt"
 printf 'GET /integration-test HTTP/1.1\r\nHost: %s\r\nUser-Agent: integration-test\r\nAccept: */*\r\n\r\n' \
   "$HOST" > "$REQ"
-REQ_SIZE="$(stat -c%s "$REQ")"
-
-EXPECTED="${WORKDIR}/expected.txt"
-printf 'HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %s\r\nConnection: close\r\n\r\n' \
-  "$REQ_SIZE" > "$EXPECTED"
-cat "$REQ" >> "$EXPECTED"
 
 RESPONSE="${WORKDIR}/response.txt"
 send_request "$REQ" "$RESPONSE" || fail "could not connect to the server"
 
-if cmp -s "$EXPECTED" "$RESPONSE"; then
-  echo "PASS: GET request echoed byte for byte with correct headers"
-else
-  echo "FAIL: response did not match the expected echo"
-  echo "--- expected ---"
-  od -c "$EXPECTED" | head -20
-  echo "--- actual ---"
+# Split the raw response at the first blank line (CRLF CRLF).
+HEADER_END="$(python3 -c 'import sys; d = open(sys.argv[1], "rb").read(); i = d.find(b"\r\n\r\n"); print(i if i >= 0 else "")' "$RESPONSE")"
+if [[ -z "$HEADER_END" ]]; then
+  echo "FAIL: response has no header/body separator"
   od -c "$RESPONSE" | head -20
   failures=$((failures + 1))
+else
+  HEAD_FILE="${WORKDIR}/resp_head.txt"
+  BODY_FILE="${WORKDIR}/resp_body.txt"
+  head -c "$HEADER_END" "$RESPONSE" > "$HEAD_FILE"
+  tail -c +"$((HEADER_END + 5))" "$RESPONSE" > "$BODY_FILE"
+
+  # Extract a header value case-insensitively, stripping the CR.
+  header_value() {
+    grep -i "^$1:" "$HEAD_FILE" | head -n1 | cut -d: -f2- | sed 's/^[[:space:]]*//; s/\r$//'
+  }
+
+  check_failed=0
+  note() { echo "FAIL: $1"; check_failed=1; }
+
+  STATUS_LINE="$(head -n1 "$HEAD_FILE" | tr -d '\r')"
+  [[ "$STATUS_LINE" == "HTTP/1.1 200 OK" ]] \
+    || note "status line was '$STATUS_LINE', expected 'HTTP/1.1 200 OK'"
+
+  CONTENT_TYPE="$(header_value Content-Type)"
+  [[ "$CONTENT_TYPE" == "text/plain" ]] \
+    || note "Content-Type was '$CONTENT_TYPE', expected 'text/plain'"
+
+  CONTENT_LENGTH="$(header_value Content-Length)"
+  BODY_SIZE="$(stat -c%s "$BODY_FILE")"
+  [[ "$CONTENT_LENGTH" == "$BODY_SIZE" ]] \
+    || note "Content-Length was '$CONTENT_LENGTH' but body is $BODY_SIZE bytes"
+
+  CONNECTION="$(header_value Connection)"
+  [[ "${CONNECTION,,}" == "close" ]] \
+    || note "Connection was '$CONNECTION', expected 'close'"
+
+  # The body is the reconstructed request: request line, then the headers
+  # the client sent, ending with a blank line.
+  cmp -s "$REQ" "$BODY_FILE" \
+    || note "echo body did not match the request that was sent"
+
+  if [[ "$check_failed" -eq 0 ]]; then
+    echo "PASS: GET request echoed with correct status, headers, and body"
+  else
+    echo "--- actual response ---"
+    od -c "$RESPONSE" | head -20
+    failures=$((failures + 1))
+  fi
 fi
 
 # --- Case 2: oversized headers are dropped ----------------------------------
