@@ -50,7 +50,7 @@ curl -i localhost:8080/nope
 
 The first two return 200 and the last returns 404 from the `not_found` handler.
 
-Coverage: `(cd build && cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage)` (see `cmake/CodeCoverageReportConfig.cmake`). The generated report is output to `build/report/index.html`.
+Coverage: `(cd build && cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage)` (see `cmake/CodeCoverageReportConfig.cmake`). The generated report is output to `build/report/index.html`.  
 
 ### Docker
 
@@ -176,7 +176,7 @@ target_link_libraries(health_handler_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(health_handler_test)
 ```
 
-Also add `health_handler_test` to the `TESTS` list in `generate_coverage_report(...)`, and add a `CreatesHealthHandler` case to `tests/handler_factory_test. Add an invalid-option factory test alongside it.cc`.
+Also add `health_handler_test` to the `TESTS` list in `generate_coverage_report(...)`, and add a `CreatesHealthHandler in `tests/handler_factory_test.cc`. Add an invalid-option factory test alongside it.
 
 6. Config: add to `my_config` and `docker_config`:
 
