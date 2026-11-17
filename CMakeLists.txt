@@ -32,13 +32,17 @@ add_subdirectory(/usr/src/googletest googletest)
 # Enable Boost
 # Use static libraries so binaries can be deployed without a full boost install
 set(Boost_USE_STATIC_LIBS ON)
-find_package(Boost 1.50 REQUIRED COMPONENTS system log log_setup)
+find_package(Boost 1.50 REQUIRED COMPONENTS system log log_setup filesystem)
 message(STATUS "Boost version: ${Boost_VERSION}")
 
 include_directories(include)
 
 # Nginx config parser (from Assignment 1)
 add_library(config_parser src/config_parser.cc)
+
+# CRUD Store library
+add_library(crud_store src/file_crud_store.cc)
+target_link_libraries(crud_store PUBLIC Boost::system Boost::filesystem)
 
 # Handler library
 add_library(request_handlers
@@ -50,7 +54,7 @@ add_library(request_handlers
     src/handler_config.cc)
 
 # Boost::log_setup must come before Boost::log (see Assignment 4 hints).
-target_link_libraries(request_handlers PUBLIC config_parser Boost::log_setup Boost::log)
+target_link_libraries(request_handlers PUBLIC config_parser crud_store Boost::log_setup Boost::log)
 
 # Server library (shared by the binary and the unit tests so coverage is measured)
 add_library(server_lib src/server.cc src/session.cc src/logger.cc)
@@ -95,6 +99,16 @@ gtest_discover_tests(static_handler_config_test)
 add_executable(not_found_handler_test tests/not_found_handler_test.cc)
 target_link_libraries(not_found_handler_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(not_found_handler_test)
+
+# FileCrudStore unit tests
+add_executable(file_crud_store_test tests/file_crud_store_test.cc)
+target_link_libraries(file_crud_store_test PRIVATE crud_store gtest_main)
+gtest_discover_tests(file_crud_store_test)
+
+# FakeCrudStore unit tests
+add_executable(fake_crud_store_test tests/fake_crud_store_test.cc)
+target_link_libraries(fake_crud_store_test PRIVATE crud_store gtest_main)
+gtest_discover_tests(fake_crud_store_test)
 
 # Request router unit tests
 add_executable(request_router_test tests/request_router_test.cc)
@@ -143,8 +157,8 @@ set_tests_properties(server_lifecycle_integration_test PROPERTIES TIMEOUT 60)
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
-    TARGETS webserver server_lib config_parser request_handlers
-    TESTS config_parser_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test request_router_test handler_config_test handler_factory_test logger_test)
+    TARGETS webserver server_lib config_parser request_handlers crud_store
+    TESTS config_parser_test file_crud_store_test fake_crud_store_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test request_router_test handler_config_test handler_factory_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.
