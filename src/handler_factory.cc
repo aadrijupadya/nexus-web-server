@@ -36,35 +36,36 @@ void RequireNoOptions(const std::string& handler_type,
   }
 }
 
-// Reads the single named "root" directive for a static handler.
+// Reads the single required "<option> <path>;" directive for a handler.
 // Anything else in the block is an unsupported option.
-std::string ReadStaticRoot(const std::string& location,
-                           const NginxConfig& location_config) {
-  std::string root;
-  bool found_root = false;
+std::string ReadRequiredOption(const std::string& handler_type,
+                               const std::string& option,
+                               const std::string& location,
+                               const NginxConfig& location_config) {
+  std::string value;
+  bool found = false;
   for (const auto& stmt : location_config.statements_) {
     if (stmt->tokens_.empty() || IsHandlerDirective(*stmt)) continue;
-    if (stmt->tokens_[0] != "root") {
+    if (stmt->tokens_[0] != option) {
       throw std::runtime_error("unsupported option \"" + stmt->tokens_[0] +
-          "\" for handler \"static\" at " + location);
+          "\" for handler \"" + handler_type + "\" at " + location);
     }
-    if (found_root) {
-      throw std::runtime_error("duplicate root for " + location);
+    if (found) {
+      throw std::runtime_error("duplicate " + option + " for " + location);
     }
-    // The root option is a plain "root <directory>;" statement. A
-    // child block such as "root ./www {}" is not a valid root.
+    // A child block such as "root ./www {}" is not a valid option.
     if (stmt->tokens_.size() != 2 || stmt->child_block_) {
-      throw std::runtime_error("malformed root directive for " + location +
-          ": expected \"root <directory>;\"");
+      throw std::runtime_error("malformed " + option + " directive for " +
+          location + ": expected \"" + option + " <path>;\"");
     }
-    root = stmt->tokens_[1];
-    found_root = true;
+    value = stmt->tokens_[1];
+    found = true;
   }
-  if (!found_root || IsBlankToken(root)) {
-    throw std::runtime_error("handler \"static\" for " + location +
-        " requires a root, e.g. \"root /path/to/files;\"");
+  if (!found || IsBlankToken(value)) {
+    throw std::runtime_error("handler \"" + handler_type + "\" for " +
+        location + " requires \"" + option + " <path>;\"");
   }
-  return root;
+  return value;
 }
 
 }  // namespace
@@ -78,7 +79,8 @@ std::shared_ptr<RequestHandler> CreateHandler(
     return std::make_shared<EchoHandler>();
   }
   if (handler_type == "static") {
-    std::string root = ReadStaticRoot(location, location_config);
+    std::string root =
+        ReadRequiredOption(handler_type, "root", location, location_config);
     // A handler at "/" serves the whole request path, so it gets an
     // empty prefix; otherwise the prefix would become "//" and never
     // match.
