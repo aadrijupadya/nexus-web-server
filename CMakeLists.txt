@@ -160,6 +160,13 @@ add_test(NAME server_lifecycle_integration_test
             $<TARGET_FILE:webserver>)
 set_tests_properties(server_lifecycle_integration_test PROPERTIES TIMEOUT 60)
 
+# CRUD integration test (create, retrieve, delete, then confirm the record
+# is gone, against the real server and a temporary data_path)
+add_test(NAME crud_integration_test
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/tests/crud_integration_test.sh
+            $<TARGET_FILE:webserver>)
+set_tests_properties(crud_integration_test PROPERTIES TIMEOUT 30)
+
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(

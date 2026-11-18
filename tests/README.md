@@ -34,3 +34,27 @@ docker build -t git-good:base -f docker/base.Dockerfile .
 docker run --rm -v "$PWD":/project:ro git-good:base bash -c \
   'cmake -S /project -B /tmp/build && cmake --build /tmp/build && ctest --test-dir /tmp/build --output-on-failure'
 ```
+
+## CRUD tests
+
+- `file_crud_store_test` and `fake_crud_store_test` cover the storage layer.
+- `crud_handler_test` runs `CrudHandler` against `FakeCrudStore`, so it never
+  touches the disk. It covers each operation and the error responses listed
+  in the root README.
+- `crud_integration_test.sh` starts the built `webserver` with a `crud`
+  location at `/api` and a temporary `data_path`. It creates a record, reads
+  it back and checks the JSON, deletes it, and checks that it now returns 404
+  and that the file under `data_path` is gone. The temporary directory is
+  removed when the test exits.
+
+Run just the CRUD tests:
+
+```sh
+ctest --test-dir build -R '[Cc]rud' --output-on-failure
+```
+
+Or run the integration test by itself:
+
+```sh
+tests/crud_integration_test.sh build/bin/webserver
+```

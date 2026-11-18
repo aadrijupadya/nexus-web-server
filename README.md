@@ -1,6 +1,6 @@
 # git-good web server
 
-A C++ HTTP server built on Boost (Asio, Beast, Log). It reads an Nginx-style config file, routes each request to a handler by URL prefix, and ships with three handlers: `echo`, `static`, and `not_found`.
+A C++ HTTP server built on Boost (Asio, Beast, Log). It reads an Nginx-style config file, routes each request to a handler by URL prefix, and ships with four handlers: `echo`, `static`, `crud`, and `not_found`.
 
 ## Dependencies
 
@@ -16,8 +16,8 @@ The CS130 dev container (`docker/base.Dockerfile`) provides all of these. Outsid
 - `include/`: headers. `http_types.h` (Request/Response), `request_handler.h` (handler interface), one header per handler, `handler_factory.h`, `request_router.h`, `config_parser.h`, `server.h`, `session.h`
 - `src/`: implementations and `server_main.cc` (entry point)
 - `tests/`: GoogleTest unit tests (`*_test.cc`) and integration scripts (`*_integration_test.sh`). See also `tests/README.md`
-- `my_config`: local config (port 8080, roots `./www` and `./www2`)
-- `docker_config`: config used in the Docker image (port 80)
+- `my_config`: local config (port 8080, roots `./www` and `./www2`, CRUD data in `./crud_data`)
+- `docker_config`: config used in the Docker image (port 80, CRUD data in `/mnt/crud`)
 - `www/`, `www2/`: sample static content
 - `docker/`: `base.Dockerfile`, `Dockerfile`, `coverage.Dockerfile`, `cloudbuild.yaml`
 - `cmake/`: coverage report configuration
@@ -72,6 +72,11 @@ location /static {
     root ./www;
 }
 
+location /api {
+    handler crud;
+    data_path ./crud_data;
+}
+
 location / {
     handler not_found;
 }
@@ -111,6 +116,29 @@ A `crud` location, e.g. `location /api { handler crud; data_path ./crud_data; }`
 - Path segments are percent-decoded once, so `/api/Running%20Shoes` is the entity `Running Shoes`. A malformed escape such as `%zz` returns 400.
 - Any other method gets 405 with an `Allow` header, e.g. `PUT /api/<entity>` or `POST /api/<entity>/<id>`.
 - A storage failure returns 500.
+
+Other edge cases:
+
+- Any valid JSON value is accepted (object, array, string, number, ...). It is stored byte for byte and returned unchanged by GET. An empty body is not valid JSON, so it gets 400. The `Content-Type` request header is not checked.
+- POST fills the lowest free ID, so IDs freed by DELETE are reused and IDs already set with PUT are skipped.
+- IDs go up to 18446744073709551615 (64-bit). Leading zeros are allowed, so `/api/Shoes/007` is ID 7.
+- Entity names are case sensitive: `Shoes` and `shoes` are separate. `.`, `..`, or a name that contains `/` or `\` after decoding (e.g. `/api/a%2Fb`) returns 400 `{"error": "invalid entity name"}`, so requests cannot reach files outside `data_path`.
+- An entity that was never written has no IDs: listing it returns `[]`, and GET or DELETE of any ID returns 404.
+- The query string and fragment are ignored. As with `static`, a path that only shares the prefix literally, such as `/api2/Shoes` reaching `/api`, returns 404.
+- Records are plain files, so they survive a server restart. A relative `data_path` resolves against the server's working directory, like `root`. In Docker, `/mnt/crud` is inside the container, so records are lost when the container is replaced unless a disk is mounted there.
+
+Try it with the server running on `my_config`:
+
+```bash
+curl -i -X POST localhost:8080/api/Shoes -d '{"name": "runner", "size": 10}'  # 201 {"id": 1}
+curl -i localhost:8080/api/Shoes/1                                            # 200 {"name": "runner", "size": 10}
+curl -i -X PUT localhost:8080/api/Shoes/1 -d '{"name": "runner", "size": 11}' # 200 {"id": 1}
+curl -i localhost:8080/api/Shoes                                              # 200 [1]
+curl -i -X DELETE localhost:8080/api/Shoes/1                                  # 204
+curl -i localhost:8080/api/Shoes/1                                            # 404 {"error": "not found"}
+```
+
+Tests: `crud_handler_test` (handler with `FakeCrudStore`), `file_crud_store_test`, `fake_crud_store_test`, and `crud_integration_test` (real server with a temporary `data_path`) run as part of `ctest`. To run only these, use `ctest --test-dir build -R '[Cc]rud' --output-on-failure`. See `tests/README.md` for details.
 
 ## Handler API
 
