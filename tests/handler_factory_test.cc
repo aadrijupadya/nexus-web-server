@@ -98,6 +98,21 @@ TEST(HandlerFactoryTest, CreatesStaticHandler) {
     EXPECT_NE(response.body().find("factory hello"), std::string::npos);
 }
 
+TEST(HandlerFactoryTest, CreatesCrudHandler) {
+    TempRoot temp;
+    auto block = ParseLocationBlock("data_path " + temp.root() + ";");
+    auto handler = CreateHandler("crud", "/api", block);
+
+    Response response = handler->handle_request(MakeRequest("/api/Shoes"));
+    EXPECT_EQ(response.result(), http::status::ok);
+    EXPECT_EQ(response.body(), "[]");
+}
+
+TEST(HandlerFactoryTest, CrudRequiresDataPath) {
+    auto block = ParseLocationBlock("");
+    EXPECT_TRUE(CreateFailsWith("crud", "/api", block, "data_path"));
+}
+
 TEST(HandlerFactoryTest, CreatesNotFoundHandler) {
     auto block = ParseLocationBlock("");
     auto handler = CreateHandler("not_found", "/", block);

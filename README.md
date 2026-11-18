@@ -78,8 +78,9 @@ location / {
 ```
 
 - `port` must be a valid nonzero port.
-- Every `location` needs a `handler` type: `echo`, `static`, or `not_found`.
+- Every `location` needs a `handler` type: `echo`, `static`, `crud`, or `not_found`.
 - `static` requires a `root` directive (relative or absolute).
+- `crud` requires a `data_path` directive, the directory records are stored under. It is created on the first write.
 - The same handler type can appear on several locations with different options, e.g. `/static` and `/static2` with different roots.
 - A `/` location is required. The server refuses to start without one; `location / { handler not_found; }` is the usual choice.
 - Invalid config is rejected at startup, before the server listens.
@@ -92,6 +93,24 @@ The router picks the handler whose location is the longest literal prefix of the
 - Matching is literal, not per path segment: `/echo2` matches `/echo`.
 - `StaticFileHandler` only serves paths equal to its prefix or continuing with `/`, so `/static2/x` reaching a `/static` handler returns 404.
 - Matching is case sensitive. Duplicate configured prefixes cause a startup error (note that `/static` and `/static/` are treated as the same configured location).
+
+## CRUD API
+
+A `crud` location, e.g. `location /api { handler crud; data_path ./crud_data; }`, stores JSON documents at `<data_path>/<entity>/<id>`. Each entity has its own ID space, and every response is `application/json`.
+
+| Request | Success | Errors |
+| --- | --- | --- |
+| `POST /api/<entity>` | 201 `{"id": N}`, N is the lowest free ID | 400 if the body is not valid JSON |
+| `GET /api/<entity>` | 200 `[1, 2]`, `[]` if there are none | |
+| `GET /api/<entity>/<id>` | 200 stored JSON | 404 if missing |
+| `PUT /api/<entity>/<id>` | 201 if created, 200 if replaced, `{"id": N}` | 400 if the body is not valid JSON |
+| `DELETE /api/<entity>/<id>` | 204 | 404 if missing |
+
+- Errors have a body like `{"error": "not found"}`.
+- An ID must be a positive integer, and a path must be exactly `/<entity>` or `/<entity>/<id>` (no trailing slash); otherwise 400.
+- Path segments are percent-decoded once, so `/api/Running%20Shoes` is the entity `Running Shoes`. A malformed escape such as `%zz` returns 400.
+- Any other method gets 405 with an `Allow` header, e.g. `PUT /api/<entity>` or `POST /api/<entity>/<id>`.
+- A storage failure returns 500.
 
 ## Handler API
 

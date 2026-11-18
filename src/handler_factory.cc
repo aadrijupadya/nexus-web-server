@@ -1,6 +1,8 @@
 #include "handler_factory.h"
 
+#include "crud_handler.h"
 #include "echo_handler.h"
+#include "file_crud_store.h"
 #include "not_found_handler.h"
 #include "static_file_handler.h"
 
@@ -86,6 +88,13 @@ std::shared_ptr<RequestHandler> CreateHandler(
     // match.
     return std::make_shared<StaticFileHandler>(
         root, location == "/" ? "" : location);
+  }
+  if (handler_type == "crud") {
+    std::string data_path = ReadRequiredOption(handler_type, "data_path",
+                                               location, location_config);
+    return std::make_shared<CrudHandler>(
+        std::make_shared<FileCrudStore>(data_path),
+        location == "/" ? "" : location);
   }
   if (handler_type == "not_found") {
     RequireNoOptions(handler_type, location, location_config);

@@ -14,6 +14,11 @@ location /static2 {
     root ./www2;
 }
 
+location /api {
+    handler crud;
+    data_path ./crud_data;
+}
+
 location / {
     handler not_found;
 }

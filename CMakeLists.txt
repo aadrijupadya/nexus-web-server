@@ -46,6 +46,7 @@ target_link_libraries(crud_store PUBLIC Boost::system Boost::filesystem)
 
 # Handler library
 add_library(request_handlers
+    src/crud_handler.cc
     src/echo_handler.cc
     src/static_file_handler.cc
     src/not_found_handler.cc
