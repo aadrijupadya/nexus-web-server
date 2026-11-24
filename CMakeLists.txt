@@ -32,6 +32,7 @@ add_subdirectory(/usr/src/googletest googletest)
 # Enable Boost
 # Use static libraries so binaries can be deployed without a full boost install
 set(Boost_USE_STATIC_LIBS ON)
+find_package(Threads REQUIRED)
 find_package(Boost 1.50 REQUIRED COMPONENTS system log log_setup filesystem)
 message(STATUS "Boost version: ${Boost_VERSION}")
 
@@ -60,7 +61,7 @@ target_link_libraries(request_handlers PUBLIC config_parser crud_store Boost::lo
 # Server library (shared by the binary and the unit tests so coverage is measured)
 add_library(server_lib src/server.cc src/session.cc src/logger.cc)
 # Boost::log_setup must come before Boost::log (see Assignment 4 hints).
-target_link_libraries(server_lib PUBLIC Boost::system request_handlers Boost::log_setup Boost::log)
+target_link_libraries(server_lib PUBLIC Threads::Threads Boost::system request_handlers Boost::log_setup Boost::log)
 
 # Web server
 add_executable(webserver src/server_main.cc)

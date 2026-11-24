@@ -1,6 +1,6 @@
 #!/bin/bash
 # Starts the real webserver with a crud location and checks that a record
-# can be created, read back, deleted, and is gone afterwards.
+# survives a process restart and can be retrieved and deleted.
 set -euo pipefail
 
 WEBSERVER="$1"
@@ -35,30 +35,34 @@ location / {
 }
 CONFIG_EOF
 
-"$WEBSERVER" "$CONFIG" > "$LOG" 2>&1 &
-SERVER_PID=$!
+start_server() {
+    "$WEBSERVER" "$CONFIG" > "$LOG" 2>&1 &
+    SERVER_PID=$!
 
-# Wait until the server accepts connections.
-READY=0
-for i in $(seq 1 50); do
-    if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-        echo "Webserver exited unexpectedly:"
+    # Wait until the server accepts connections.
+    READY=0
+    for i in $(seq 1 50); do
+        if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+            echo "Webserver exited unexpectedly:"
+            cat "$LOG"
+            exit 1
+        fi
+
+        if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$PORT/"; then
+            READY=1
+            break
+        fi
+        sleep 0.1
+    done
+
+    if [ "$READY" -ne 1 ]; then
+        echo "Webserver failed to start:"
         cat "$LOG"
         exit 1
     fi
+}
 
-    if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$PORT/"; then
-        READY=1
-        break
-    fi
-    sleep 0.1
-done
-
-if [ "$READY" -ne 1 ]; then
-    echo "Webserver failed to start:"
-    cat "$LOG"
-    exit 1
-fi
+start_server
 
 fail() {
     echo "FAIL: $1"
@@ -117,6 +121,14 @@ expect "get shoe $ID" "$STATUS" 200 "$SHOE"
 
 STATUS=$(send GET /api/Shoes)
 expect "list shoes" "$STATUS" 200 "[$ID]"
+
+# Restart the server using the same data_path and retrieve the same record.
+kill "$SERVER_PID"
+wait "$SERVER_PID"
+SERVER_PID=""
+start_server
+STATUS=$(send GET "/api/Shoes/$ID")
+expect "get shoe $ID after restart" "$STATUS" 200 "$SHOE"
 
 # Delete
 STATUS=$(send DELETE "/api/Shoes/$ID")

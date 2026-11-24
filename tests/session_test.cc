@@ -58,7 +58,7 @@ class SessionTest : public ::testing::Test {
     tcp::acceptor acceptor(service_, tcp::endpoint(tcp::v4(), 0));
     client_.connect(tcp::endpoint(boost::asio::ip::address_v4::loopback(),
                                   acceptor.local_endpoint().port()));
-    session* connection = new session(service_, handler_);
+    auto connection = std::make_shared<session>(service_, handler_);
     acceptor.accept(connection->socket());
     connection->start();
     client_.non_blocking(true);
@@ -375,7 +375,7 @@ TEST_F(SessionTest, ReusesHandlerAcrossSeparateSessions) {
       tcp::endpoint(boost::asio::ip::address_v4::loopback(),
                     acceptor.local_endpoint().port()));
 
-  session* second_session = new session(service_, handler_);
+  auto second_session = std::make_shared<session>(service_, handler_);
   acceptor.accept(second_session->socket());
   second_session->start();
 
@@ -415,7 +415,7 @@ TEST_F(SessionTest, RecoversFromThrowingHandler) {
       tcp::endpoint(boost::asio::ip::address_v4::loopback(),
                     acceptor.local_endpoint().port()));
 
-  session* failing_session = new session(service_, throwing_handler);
+  auto failing_session = std::make_shared<session>(service_, throwing_handler);
   acceptor.accept(failing_session->socket());
   failing_session->start();
 

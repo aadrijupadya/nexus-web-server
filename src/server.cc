@@ -3,7 +3,7 @@
 #include "session.h"
 #include "echo_handler.h"
 
-#include <boost/bind.hpp>
+#include <chrono>
 #include <boost/log/trivial.hpp>
 #include <memory>
 #include <utility>
@@ -26,14 +26,15 @@ server::server(boost::asio::io_service& io_service,
 
 void server::start_accept()
 {
-    session* new_session = new session(io_service_, handler_);
+    auto new_session = std::make_shared<session>(io_service_, handler_, this);
 
     acceptor_.async_accept(new_session->socket(),
-        boost::bind(&server::handle_accept, this, new_session,
-            boost::asio::placeholders::error));
+        [this, new_session](const boost::system::error_code& error) {
+            handle_accept(new_session, error);
+        });
 }
 
-void server::handle_accept(session* new_session,
+void server::handle_accept(std::shared_ptr<session> new_session,
                            const boost::system::error_code& error)
 {
     if (!error)
@@ -43,8 +44,6 @@ void server::handle_accept(session* new_session,
     }
     else
     {
-        delete new_session;
-
         // Don't retry accepting connections after cancellation.
         if (error != boost::asio::error::operation_aborted)
         {
@@ -63,4 +62,13 @@ void server::stop()
 {
     boost::system::error_code error;
     acceptor_.close(error);
+}
+
+void server::dispatch(std::function<void()> request)
+{
+    requests_.remove_if([](const std::future<void>& worker) {
+        return worker.wait_for(std::chrono::seconds(0)) ==
+               std::future_status::ready;
+    });
+    requests_.push_back(std::async(std::launch::async, std::move(request)));
 }

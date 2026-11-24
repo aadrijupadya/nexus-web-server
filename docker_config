@@ -16,7 +16,7 @@ location /static2 {
 
 location /api {
     handler crud;
-    data_path /mnt/crud;
+    data_path /mnt/storage/crud;
 }
 
 location / {

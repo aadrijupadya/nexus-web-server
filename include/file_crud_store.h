@@ -26,6 +26,7 @@ class FileCrudStore : public CrudStore {
   boost::filesystem::path root_path_;
   mutable std::mutex mutex_;
 
+  std::vector<Id> ListUnlocked(const std::string& entity) const;
   void ValidateEntity(const std::string& entity) const;
   boost::filesystem::path EntityPath(const std::string& entity) const;
   boost::filesystem::path RecordPath(const std::string& entity, Id id) const;

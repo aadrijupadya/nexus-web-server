@@ -2,6 +2,7 @@
 #include "session.h"
 
 #include "echo_handler.h"
+#include "server.h"
 
 #include <boost/beast/http.hpp>
 #include <boost/log/trivial.hpp>
@@ -9,8 +10,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <algorithm>
-#include <sstream>
 #include <utility>
 
 namespace {
@@ -35,9 +34,11 @@ session::session(boost::asio::io_service& io_service)
     : session(io_service, std::make_shared<EchoHandler>()) {}
 
 session::session(boost::asio::io_service& io_service,
-                 std::shared_ptr<RequestHandler> handler)
-    : socket_(io_service),
-      handler_(std::move(handler)) {
+                 std::shared_ptr<RequestHandler> handler, server* owner)
+    : io_service_(io_service),
+      socket_(io_service),
+      handler_(std::move(handler)),
+      owner_(owner) {
   parser_.header_limit(kMaxHeaderBytes);
   parser_.body_limit(kMaxBodyBytes);
 }
@@ -50,9 +51,9 @@ void session::start() {
   // Reads until a complete HTTP message, including its body, is parsed.
   http::async_read(
       socket_, buffer_, parser_,
-      [this](const boost::system::error_code& error,
-             std::size_t bytes_transferred) {
-        handle_read(error, bytes_transferred);
+      [self = shared_from_this()](const boost::system::error_code& error,
+                                 std::size_t bytes_transferred) {
+        self->handle_read(error, bytes_transferred);
       });
 }
 
@@ -63,12 +64,30 @@ void session::handle_read(const boost::system::error_code& error,
         << "HTTP read error from " << ClientAddress(socket_)
         << ": " << error.message();
 
-    delete this;
     return;
   }
 
-  Request request = parser_.release();
+  if (!owner_) {
+    process_request(parser_.release());
+    write_response();
+    return;
+  }
 
+  try {
+    owner_->dispatch(
+        [self = shared_from_this(), request = parser_.release()]() mutable {
+          auto connection = std::move(self);
+          connection->process_request(std::move(request));
+          connection->io_service_.post(
+              [connection] { connection->write_response(); });
+        });
+  } catch (const std::exception& exception) {
+    BOOST_LOG_TRIVIAL(error)
+        << "Could not dispatch request: " << exception.what();
+  }
+}
+
+void session::process_request(Request request) {
   BOOST_LOG_TRIVIAL(info)
       << "Request from " << ClientAddress(socket_)
       << ": " << request.method_string()
@@ -95,12 +114,14 @@ void session::handle_read(const boost::system::error_code& error,
 
     response_.reset(new Response(std::move(failure)));
   }
+}
 
+void session::write_response() {
   http::async_write(
       socket_, *response_,
-      [this](const boost::system::error_code& write_error,
-             std::size_t bytes_transferred) {
-        handle_write(write_error, bytes_transferred);
+      [self = shared_from_this()](const boost::system::error_code& write_error,
+                                 std::size_t bytes_transferred) {
+        self->handle_write(write_error, bytes_transferred);
       });
 }
 
@@ -111,7 +132,6 @@ void session::handle_write(const boost::system::error_code& error,
         << "HTTP write error to " << ClientAddress(socket_)
         << ": " << error.message();
   }
-
-  // Destroying the session closes the socket.
-  delete this;
+  boost::system::error_code ignored;
+  socket_.close(ignored);
 }

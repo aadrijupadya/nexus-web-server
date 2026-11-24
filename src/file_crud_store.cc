@@ -59,7 +59,7 @@ CrudStore::Id FileCrudStore::Create(const std::string& entity,
                                     const std::string& json) {
   std::lock_guard<std::mutex> lock(mutex_);
 
-  std::vector<Id> ids = List(entity);
+  std::vector<Id> ids = ListUnlocked(entity);
   Id next_id = 1;
   for (Id existing : ids) {
     if (existing == next_id) {
@@ -158,6 +158,12 @@ bool FileCrudStore::Delete(const std::string& entity, Id id) {
 }
 
 std::vector<CrudStore::Id> FileCrudStore::List(
+    const std::string& entity) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return ListUnlocked(entity);
+}
+
+std::vector<CrudStore::Id> FileCrudStore::ListUnlocked(
     const std::string& entity) const {
   std::vector<Id> ids;
   fs::path entity_dir = EntityPath(entity);

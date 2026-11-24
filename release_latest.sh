@@ -40,13 +40,13 @@ if [[ "$ready" -ne 1 ]]; then
 fi
 
 echo "Verifying echo response"
-RESPONSE="$(curl -s -i "http://127.0.0.1:${HOST_PORT}/release-check")"
+RESPONSE="$(curl -s -i "http://127.0.0.1:${HOST_PORT}/echo/release-check")"
 echo "$RESPONSE" | grep -q "200 OK" || {
   echo "ERROR: expected a 200 response, got:" >&2
   echo "$RESPONSE" >&2
   exit 1
 }
-echo "$RESPONSE" | grep -q "GET /release-check" || {
+echo "$RESPONSE" | grep -q "GET /echo/release-check" || {
   echo "ERROR: response body did not echo the request, got:" >&2
   echo "$RESPONSE" >&2
   exit 1

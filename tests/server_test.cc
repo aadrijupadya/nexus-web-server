@@ -1,9 +1,13 @@
 #include "server.h"
 
+#include "echo_handler.h"
+#include "request_router.h"
+
 #include <gtest/gtest.h>
 #include <boost/asio.hpp>
 
 #include <chrono>
+#include <future>
 #include <memory>
 #include <string>
 #include <thread>
@@ -18,6 +22,10 @@ protected:
     void StartServer() {
         // Port 0 lets the OS choose an available port.
         server_.reset(new server(service_, 0));
+    }
+
+    void StartServer(std::shared_ptr<RequestHandler> handler) {
+        server_ = std::make_unique<server>(service_, 0, std::move(handler));
     }
 
     void Pump() {
@@ -179,4 +187,57 @@ TEST_F(ServerTest, StopsAcceptingAfterShutdown) {
         error);
 
     EXPECT_EQ(error, boost::asio::error::connection_refused);
+}
+namespace {
+
+constexpr auto kSleepTime = std::chrono::seconds(1);
+
+class SleepingHandler : public RequestHandler {
+public:
+    std::promise<void> started;
+    std::promise<void> finished;
+
+    Response handle_request(const Request& request) override {
+        started.set_value();
+        std::this_thread::sleep_for(kSleepTime);
+        finished.set_value();
+        return Response{http::status::ok, request.version()};
+    }
+};
+
+}  // namespace
+
+TEST_F(ServerTest, RespondsWhileAnotherHandlerSleeps) {
+    auto sleeper = std::make_shared<SleepingHandler>();
+    auto started = sleeper->started.get_future();
+    auto finished = sleeper->finished.get_future();
+    auto router = std::make_shared<RequestRouter>();
+    router->AddRoute("/sleep", sleeper);
+    router->AddRoute("/echo", std::make_shared<EchoHandler>());
+    StartServer(router);
+
+    tcp::socket slow_client(service_);
+    Connect(slow_client);
+    const std::string slow = "GET /sleep HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    boost::asio::write(slow_client, boost::asio::buffer(slow));
+
+    const auto deadline = std::chrono::steady_clock::now() + kSleepTime;
+    while (started.wait_for(std::chrono::milliseconds(0)) !=
+               std::future_status::ready &&
+           std::chrono::steady_clock::now() < deadline) {
+        Pump();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(started.wait_for(std::chrono::milliseconds(0)),
+              std::future_status::ready);
+
+    tcp::socket fast_client(service_);
+    Connect(fast_client);
+    const std::string fast = "GET /echo HTTP/1.1\r\nHost: localhost\r\n\r\n";
+    const auto before = std::chrono::steady_clock::now();
+    const auto response = SendRequest(fast_client, fast);
+    EXPECT_LT(std::chrono::steady_clock::now() - before, kSleepTime);
+    EXPECT_EQ(finished.wait_for(std::chrono::milliseconds(0)),
+              std::future_status::timeout);
+    ExpectEcho(response, fast);
 }

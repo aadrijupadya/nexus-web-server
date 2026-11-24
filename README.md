@@ -17,13 +17,13 @@ The CS130 dev container (`docker/base.Dockerfile`) provides all of these. Outsid
 - `src/`: implementations and `server_main.cc` (entry point)
 - `tests/`: GoogleTest unit tests (`*_test.cc`) and integration scripts (`*_integration_test.sh`). See also `tests/README.md`
 - `my_config`: local config (port 8080, roots `./www` and `./www2`, CRUD data in `./crud_data`)
-- `docker_config`: config used in the Docker image (port 80, CRUD data in `/mnt/crud`)
+- `docker_config`: config used in the Docker image (port 80, CRUD data in `/mnt/storage/crud`)
 - `www/`, `www2/`: sample static content
 - `docker/`: `base.Dockerfile`, `Dockerfile`, `coverage.Dockerfile`, `cloudbuild.yaml`
 - `cmake/`: coverage report configuration
 - `release_latest.sh`: promotes the `:latest` image to `:release`
 
-Request flow: `Server` accepts a connection, `Session` parses the HTTP request into a `Request`, `RequestRouter` picks a handler, the handler returns a `Response`, and `Session` serializes and writes it.
+Request flow: `Server` accepts a connection, `Session` parses the HTTP request into a `Request`, `RequestRouter` picks a handler, the handler runs on a dedicated request thread and returns a `Response`, and `Session` serializes and writes it.
 
 ## Build, test, run
 
@@ -55,6 +55,42 @@ Coverage: `(cd build && cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage)` 
 ### Docker
 
 `docker/Dockerfile` builds in the `git-good:base` image and runs cmake, make, and ctest, so a failing test fails the image build. It then copies the `webserver` binary, `docker_config`, `www/`, and `www2/` into a slim image that runs `./webserver docker_config` on port 80. Any static directory referenced in `docker_config` must also be `COPY`ed in `docker/Dockerfile`. Cloud Build (`docker/cloudbuild.yaml`) builds, tests, and reports coverage after each merge to `main`.
+
+### Compute Engine CRUD storage
+
+Attach a zonal 10 GB Balanced Persistent Disk named `webserver-storage` to
+`git-good-vm` in `us-west1-b`, with no snapshot schedule and automatic
+deletion disabled. On this Ubuntu VM, mount the ext4 disk by UUID at
+`/mnt/storage` via `/etc/fstab`. Give the `web-server` Docker container a
+read/write bind mount from `/mnt/storage` on the host to `/mnt/storage` in
+the container. The `/api` handler writes to `/mnt/storage/crud`. Preserve
+the container's `127.0.0.1:8080:80` port binding for Nginx and its
+`unless-stopped` restart policy.
+
+In a shell with access to the deployed server, set `BASE_URL` to the server's
+HTTP URL. Run the following in the same shell so the record ID survives both
+restarts.
+
+```bash
+entity="Assignment8Persistence-$(date +%s)"
+payload='{"assignment":8,"check":"persistent-disk"}'
+created=$(curl -fsS -H 'Content-Type: application/json' \
+    --data-binary "$payload" "$BASE_URL/api/$entity")
+id=$(printf '%s' "$created" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+record="$BASE_URL/api/$entity/$id"
+```
+
+Compare the response to the original payload before restarting anything, after
+restarting the webserver container, and again after restarting the VM. Wait for
+the HTTP service to come back before each check.
+
+```bash
+actual=$(curl -fsS "$record") && test "$actual" = "$payload"
+```
+
+On the VM, confirm with `docker inspect` that the webserver container has a
+read/write mount at `/mnt/storage`. After both checks pass, remove the test
+record with `curl -fsS -X DELETE "$record"`.
 
 ## Configuration
 
@@ -125,7 +161,7 @@ Other edge cases:
 - Entity names are case sensitive: `Shoes` and `shoes` are separate. `.`, `..`, or a name that contains `/` or `\` after decoding (e.g. `/api/a%2Fb`) returns 400 `{"error": "invalid entity name"}`, so requests cannot reach files outside `data_path`.
 - An entity that was never written has no IDs: listing it returns `[]`, and GET or DELETE of any ID returns 404.
 - The query string and fragment are ignored. As with `static`, a path that only shares the prefix literally, such as `/api2/Shoes` reaching `/api`, returns 404.
-- Records are plain files, so they survive a server restart. A relative `data_path` resolves against the server's working directory, like `root`. In Docker, `/mnt/crud` is inside the container, so records are lost when the container is replaced unless a disk is mounted there.
+- Records are plain files, so they survive a server restart. A relative `data_path` resolves against the server's working directory, like `root`. In Docker, `/mnt/storage/crud` is inside the container, so records are lost when the container is replaced unless the Persistent Disk is mounted read/write at `/mnt/storage`.
 
 Try it with the server running on `my_config`:
 
@@ -159,7 +195,7 @@ class RequestHandler {
 };
 ```
 
-- Handlers are created once at startup and serve every request for their location, so keep per-request state local to `handle_request()`.
+- Handlers are created once at startup and serve every request for their location, so keep per-request state local to `handle_request()` and synchronize access to mutable shared state.
 - Configuration comes through the constructor. There is no `Init()`. The factory reads config values; handlers never see the parsed config.
 - Report errors as a `Response` with the right status, not an exception.
 - Set `Content-Type`, fill `body()`, and call `prepare_payload()` so `Content-Length` is correct. `Session` serializes the response.

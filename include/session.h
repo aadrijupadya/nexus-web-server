@@ -13,12 +13,15 @@
 
 using boost::asio::ip::tcp;
 
-class session {
+class server;
+
+class session : public std::enable_shared_from_this<session> {
  public:
   explicit session(boost::asio::io_service& io_service);
 
   session(boost::asio::io_service& io_service,
-          std::shared_ptr<RequestHandler> handler);
+          std::shared_ptr<RequestHandler> handler,
+          server* owner = nullptr);
 
   tcp::socket& socket();
   void start();
@@ -30,6 +33,10 @@ class session {
   void handle_write(const boost::system::error_code& error,
                     std::size_t bytes_transferred);
 
+  void process_request(Request request);
+  void write_response();
+
+  boost::asio::io_service& io_service_;
   tcp::socket socket_;
 
   // Buffers incoming HTTP data across asynchronous reads.
@@ -43,6 +50,7 @@ class session {
 
   // Shared handler, potentially reused across multiple sessions.
   std::shared_ptr<RequestHandler> handler_;
+  server* owner_;
 };
 
 #endif
