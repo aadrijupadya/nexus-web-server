@@ -194,6 +194,21 @@ TEST(HandlerFactoryTest, NotFoundRejectsRoot) {
     EXPECT_TRUE(CreateFailsWith("not_found", "/", block, "/"));
 }
 
+TEST(HandlerFactoryTest, CreatesHealthHandler) {
+    auto block = ParseLocationBlock("");
+    auto handler = CreateHandler("health", "/health", block);
+
+    Response response = handler->handle_request(MakeRequest("/health"));
+    EXPECT_EQ(response.result(), http::status::ok);
+    EXPECT_EQ(response[http::field::content_type], "text/plain");
+    EXPECT_EQ(response.body(), "OK");
+}
+
+TEST(HandlerFactoryTest, HealthRejectsOptions) {
+    auto block = ParseLocationBlock("root /tmp;");
+    EXPECT_TRUE(CreateFailsWith("health", "/health", block, "/health"));
+}
+
 TEST(HandlerFactoryTest, SameHandlerServesRepeatedRequests) {
     auto echo_block = ParseLocationBlock("");
     auto echo = CreateHandler("echo", "/echo", echo_block);

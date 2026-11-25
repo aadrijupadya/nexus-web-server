@@ -28,6 +28,10 @@ location /debug {
     handler echo;
 }
 
+location /health {
+    handler health;
+}
+
 location / {
     handler not_found;
 }
@@ -81,5 +85,14 @@ check_status /missing 404
 check_status /echo/hello 200
 # Literal prefix matching (Assignment 6 team plan): /echo2 matches /echo.
 check_status /echo2 200
+
+# Health check: 200 with body exactly "OK".
+HEALTH_BODY=$(curl -s --max-time 5 "http://127.0.0.1:$PORT/health")
+if [ "$HEALTH_BODY" != "OK" ]; then
+    echo "FAIL: /health body was '$HEALTH_BODY', expected 'OK'"
+    cat "$LOG"
+    exit 1
+fi
+echo "PASS: /health -> OK"
 
 echo "All routing integration checks passed."

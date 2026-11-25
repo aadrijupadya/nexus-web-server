@@ -19,6 +19,10 @@ location /api {
     data_path ./crud_data;
 }
 
+location /health {
+    handler health;
+}
+
 location / {
     handler not_found;
 }

@@ -3,6 +3,7 @@
 #include "crud_handler.h"
 #include "echo_handler.h"
 #include "file_crud_store.h"
+#include "health_handler.h"
 #include "not_found_handler.h"
 #include "static_file_handler.h"
 
@@ -95,6 +96,10 @@ std::shared_ptr<RequestHandler> CreateHandler(
     return std::make_shared<CrudHandler>(
         std::make_shared<FileCrudStore>(data_path),
         location == "/" ? "" : location);
+  }
+  if (handler_type == "health") {
+    RequireNoOptions(handler_type, location, location_config);
+    return std::make_shared<HealthHandler>();
   }
   if (handler_type == "not_found") {
     RequireNoOptions(handler_type, location, location_config);

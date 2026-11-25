@@ -51,6 +51,7 @@ add_library(request_handlers
     src/echo_handler.cc
     src/static_file_handler.cc
     src/not_found_handler.cc
+    src/health_handler.cc
     src/handler_factory.cc
     src/request_router.cc
     src/handler_config.cc)
@@ -101,6 +102,11 @@ gtest_discover_tests(static_handler_config_test)
 add_executable(not_found_handler_test tests/not_found_handler_test.cc)
 target_link_libraries(not_found_handler_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(not_found_handler_test)
+
+# Health handler unit tests
+add_executable(health_handler_test tests/health_handler_test.cc)
+target_link_libraries(health_handler_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(health_handler_test)
 
 # FileCrudStore unit tests
 add_executable(file_crud_store_test tests/file_crud_store_test.cc)
@@ -172,7 +178,7 @@ set_tests_properties(crud_integration_test PROPERTIES TIMEOUT 30)
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
     TARGETS webserver server_lib config_parser request_handlers crud_store
-    TESTS config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test request_router_test handler_config_test handler_factory_test logger_test)
+    TESTS config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test health_handler_test request_router_test handler_config_test handler_factory_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.
