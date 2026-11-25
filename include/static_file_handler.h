@@ -28,6 +28,10 @@ class StaticFileHandler : public RequestHandler {
   explicit StaticFileHandler(const std::string& root_directory);
 
   Response handle_request(const Request& request) override;
+
+  std::string HandlerName(const Request&) const override {
+    return "StaticFileHandler";
+  }
   // Returns the value for the Content-Type header based on the extension
   // of the given path, e.g. ".html" -> "text/html". Unknown extensions
   // return "application/octet-stream". Exposed so it can be unit tested

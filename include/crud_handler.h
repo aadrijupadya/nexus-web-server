@@ -28,6 +28,10 @@ class CrudHandler : public RequestHandler {
 
   Response handle_request(const Request& request) override;
 
+  std::string HandlerName(const Request&) const override {
+    return "CrudHandler";
+  }
+
  private:
   std::shared_ptr<CrudStore> store_;
   std::string url_prefix_;

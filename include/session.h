@@ -2,6 +2,7 @@
 #ifndef SESSION_H
 #define SESSION_H
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 
@@ -33,7 +34,10 @@ class session : public std::enable_shared_from_this<session> {
   void handle_write(const boost::system::error_code& error,
                     std::size_t bytes_transferred);
 
-  void process_request(Request request);
+  // Runs the handler and logs the [ResponseMetrics] line. start is when
+  // the request finished reading, so latency includes any queue wait.
+  void process_request(Request request,
+                       std::chrono::steady_clock::time_point start);
   void write_response();
 
   boost::asio::io_service& io_service_;

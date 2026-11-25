@@ -21,14 +21,12 @@ void RequestRouter::AddRoute(
   routes_.push_back({normalized, std::move(handler)});
 }
 
-Response RequestRouter::handle_request(const Request& request) {
+std::shared_ptr<RequestHandler> RequestRouter::SelectHandler(
+    const Request& request) const {
   std::string path(request.target());
 
   if (path.empty() || path[0] != '/') {
-    Response response{http::status::bad_request, request.version()};
-    response.keep_alive(false);
-    response.prepare_payload();
-    return response;
+    return nullptr;
   }
 
   // Ignore query strings and fragments for route matching.
@@ -54,6 +52,21 @@ Response RequestRouter::handle_request(const Request& request) {
     }
   }
 
+  return selected;
+}
+
+Response RequestRouter::handle_request(const Request& request) {
+  const std::string target(request.target());
+
+  if (target.empty() || target[0] != '/') {
+    Response response{http::status::bad_request, request.version()};
+    response.keep_alive(false);
+    response.prepare_payload();
+    return response;
+  }
+
+  std::shared_ptr<RequestHandler> selected = SelectHandler(request);
+
   if (!selected) {
     Response response{http::status::not_found, request.version()};
     response.keep_alive(false);
@@ -62,4 +75,9 @@ Response RequestRouter::handle_request(const Request& request) {
   }
 
   return selected->handle_request(request);
+}
+
+std::string RequestRouter::HandlerName(const Request& request) const {
+  std::shared_ptr<RequestHandler> selected = SelectHandler(request);
+  return selected ? selected->HandlerName(request) : "None";
 }

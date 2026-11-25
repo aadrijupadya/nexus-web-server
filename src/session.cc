@@ -7,9 +7,11 @@
 #include <boost/beast/http.hpp>
 #include <boost/log/trivial.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <utility>
 
 namespace {
@@ -26,6 +28,46 @@ std::string ClientAddress(const tcp::socket& socket) {
   }
 
   return endpoint.address().to_string();
+}
+
+// True for errors where the client sent bytes that are not valid HTTP.
+// Size-limit errors and client disconnects are excluded: those keep
+// closing the connection without a response.
+bool IsMalformedRequest(const boost::system::error_code& error) {
+  return error == http::error::bad_line_ending ||
+         error == http::error::bad_method ||
+         error == http::error::bad_target ||
+         error == http::error::bad_version ||
+         error == http::error::bad_field ||
+         error == http::error::bad_value ||
+         error == http::error::bad_content_length ||
+         error == http::error::bad_transfer_encoding ||
+         error == http::error::bad_chunk ||
+         error == http::error::bad_chunk_extension ||
+         error == http::error::bad_obs_fold ||
+         error == http::error::unexpected_body;
+}
+
+// One machine-parsable line per response. Log-based metrics in Google
+// Cloud match on the [ResponseMetrics] marker and extract fields with
+// regular expressions such as code=(\d{3}). Keep the format stable:
+// space-separated key=value pairs, no spaces inside values.
+// latency_ms runs from the end of the read to the response being ready,
+// so it includes any time the request waited for a worker thread.
+void LogResponseMetrics(unsigned code, const std::string& path,
+                        const std::string& ip, const std::string& handler,
+                        std::chrono::steady_clock::time_point start) {
+  const auto latency_us =
+      std::chrono::duration_cast<std::chrono::microseconds>(
+          std::chrono::steady_clock::now() - start).count();
+
+  BOOST_LOG_TRIVIAL(info)
+      << "[ResponseMetrics] code=" << code
+      << " path=" << (path.empty() ? "-" : path)
+      << " ip=" << ip
+      << " handler=" << handler
+      << " latency_ms=" << (latency_us / 1000) << "."
+      << (latency_us % 1000) / 100;
 }
 
 }  // namespace
@@ -59,6 +101,30 @@ void session::start() {
 
 void session::handle_read(const boost::system::error_code& error,
                           std::size_t /*bytes_transferred*/) {
+  const auto start = std::chrono::steady_clock::now();
+
+  if (error && IsMalformedRequest(error)) {
+    // Invalid HTTP (probes, bots, garbage bytes): answer 400 here, before
+    // dispatch, so these show up in the response-code metrics instead of
+    // vanishing. No handler runs, so no worker thread is needed.
+    BOOST_LOG_TRIVIAL(warning)
+        << "Malformed request from " << ClientAddress(socket_)
+        << ": " << error.message();
+
+    Response bad_request{http::status::bad_request, 11};
+    bad_request.set(http::field::content_type, "text/plain");
+    bad_request.keep_alive(false);
+    bad_request.body() = "400 Bad Request\n";
+    bad_request.prepare_payload();
+    response_.reset(new Response(std::move(bad_request)));
+
+    LogResponseMetrics(response_->result_int(), "-",
+                       ClientAddress(socket_), "None", start);
+
+    write_response();
+    return;
+  }
+
   if (error) {
     BOOST_LOG_TRIVIAL(warning)
         << "HTTP read error from " << ClientAddress(socket_)
@@ -68,16 +134,17 @@ void session::handle_read(const boost::system::error_code& error,
   }
 
   if (!owner_) {
-    process_request(parser_.release());
+    process_request(parser_.release(), start);
     write_response();
     return;
   }
 
   try {
     owner_->dispatch(
-        [self = shared_from_this(), request = parser_.release()]() mutable {
+        [self = shared_from_this(), request = parser_.release(),
+         start]() mutable {
           auto connection = std::move(self);
-          connection->process_request(std::move(request));
+          connection->process_request(std::move(request), start);
           connection->io_service_.post(
               [connection] { connection->write_response(); });
         });
@@ -87,11 +154,16 @@ void session::handle_read(const boost::system::error_code& error,
   }
 }
 
-void session::process_request(Request request) {
+void session::process_request(Request request,
+                              std::chrono::steady_clock::time_point start) {
   BOOST_LOG_TRIVIAL(info)
       << "Request from " << ClientAddress(socket_)
       << ": " << request.method_string()
       << " " << request.target();
+
+  // Looked up before the handler runs so the name is still known if the
+  // handler throws and the response becomes a 500.
+  const std::string handler_name = handler_->HandlerName(request);
 
   try {
     Response result = handler_->handle_request(request);
@@ -114,6 +186,9 @@ void session::process_request(Request request) {
 
     response_.reset(new Response(std::move(failure)));
   }
+
+  LogResponseMetrics(response_->result_int(), std::string(request.target()),
+                     ClientAddress(socket_), handler_name, start);
 }
 
 void session::write_response() {

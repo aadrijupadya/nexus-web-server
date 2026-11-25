@@ -95,4 +95,29 @@ if [ "$HEALTH_BODY" != "OK" ]; then
 fi
 echo "PASS: /health -> OK"
 
+# Malformed HTTP gets 400 Bad Request instead of a silent close.
+BAD_STATUS=$(printf 'GARBAGE NOT A REQUEST\r\n\r\n' \
+    | timeout 5 nc -q 2 127.0.0.1 "$PORT" | head -n1 | tr -d '\r' || true)
+if [ "$BAD_STATUS" != "HTTP/1.1 400 Bad Request" ]; then
+    echo "FAIL: malformed request got '$BAD_STATUS', expected 400"
+    cat "$LOG"
+    exit 1
+fi
+echo "PASS: malformed request -> 400"
+
+# Every response gets one machine-parsable [ResponseMetrics] line.
+check_metrics_line() {
+    local pattern="$1"
+    if ! grep -Eq "$pattern" "$LOG"; then
+        echo "FAIL: no log line matching: $pattern"
+        cat "$LOG"
+        exit 1
+    fi
+    echo "PASS: log has $pattern"
+}
+check_metrics_line '\[ResponseMetrics\] code=200 path=/health ip=127\.0\.0\.1 handler=HealthHandler latency_ms=[0-9]+\.[0-9]'
+check_metrics_line '\[ResponseMetrics\] code=404 path=/missing ip=127\.0\.0\.1 handler=NotFoundHandler'
+check_metrics_line '\[ResponseMetrics\] code=200 path=/echo ip=127\.0\.0\.1 handler=EchoHandler'
+check_metrics_line '\[ResponseMetrics\] code=400 path=- ip=127\.0\.0\.1 handler=None'
+
 echo "All routing integration checks passed."

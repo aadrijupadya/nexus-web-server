@@ -127,6 +127,24 @@ TEST(RequestRouterTest, Returns400ForMalformedRequest) {
                        http::status::bad_request));
 }
 
+TEST(RequestRouterTest, HandlerNameReportsMatchedHandler) {
+  RequestRouter router;
+  router.AddRoute("/", std::make_shared<NotFoundHandler>());
+  router.AddRoute("/echo", std::make_shared<FakeHandler>("echo"));
+
+  // FakeHandler does not override HandlerName, so it reports the default.
+  EXPECT_EQ(router.HandlerName(MakeRequest("/echo/x?y=1")), "Unknown");
+  EXPECT_EQ(router.HandlerName(MakeRequest("/missing")), "NotFoundHandler");
+}
+
+TEST(RequestRouterTest, HandlerNameIsNoneWithoutMatch) {
+  RequestRouter router;
+  router.AddRoute("/echo", std::make_shared<FakeHandler>("echo"));
+
+  EXPECT_EQ(router.HandlerName(MakeRequest("/missing")), "None");
+  EXPECT_EQ(router.HandlerName(MakeRequest("INVALID")), "None");
+}
+
 TEST(RequestRouterTest, SupportsRootRoute) {
   RequestRouter router;
   router.AddRoute("/", std::make_shared<FakeHandler>("root"));

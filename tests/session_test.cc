@@ -189,6 +189,18 @@ class SessionTest : public ::testing::Test {
     EXPECT_EQ(wire.substr(separator + 4), expected_body);
   }
 
+  // Malformed HTTP gets a 400 with a plain-text body, then the server
+  // closes the connection.
+  void ExpectBadRequest() {
+    const std::string wire = ReadUntilClosed();
+    const auto separator = wire.find("\r\n\r\n");
+    ASSERT_NE(separator, std::string::npos) << wire;
+    EXPECT_EQ(wire.substr(0, wire.find("\r\n")),
+              "HTTP/1.1 400 Bad Request");
+    EXPECT_NE(wire.find("Connection: close\r\n"), std::string::npos);
+    EXPECT_EQ(wire.substr(separator + 4), "400 Bad Request\n");
+  }
+
   std::string HeaderWithPadding(std::size_t padding) {
     return "GET / HTTP/1.1\r\nHost: localhost\r\nX-Pad: " +
            std::string(padding, 'x') + "\r\n\r\n";
@@ -295,20 +307,20 @@ TEST_F(SessionTest, PreservesBinaryBody) {
 
 TEST_F(SessionTest, RejectsMalformedRequestLine) {
   Send("GARBAGE NOT A REQUEST\r\nFoo: bar\r\n\r\n");
-  EXPECT_EQ(ReadUntilClosed(), "");
+  ExpectBadRequest();
   EXPECT_EQ(handler_->calls, 0);
 }
 
 TEST_F(SessionTest, RejectsEmptyHeaderBlock) {
   Send("\r\n\r\n");
-  EXPECT_EQ(ReadUntilClosed(), "");
+  ExpectBadRequest();
   EXPECT_EQ(handler_->calls, 0);
 }
 
 TEST_F(SessionTest, RejectsInvalidContentLength) {
   Send("POST / HTTP/1.1\r\nHost: localhost\r\n"
        "Content-Length: nope\r\n\r\n");
-  EXPECT_EQ(ReadUntilClosed(), "");
+  ExpectBadRequest();
   EXPECT_EQ(handler_->calls, 0);
 }
 

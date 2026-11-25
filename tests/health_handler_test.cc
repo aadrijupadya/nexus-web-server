@@ -48,3 +48,8 @@ TEST(HealthHandlerTest, EchoesRequestVersion) {
   Request request{http::verb::get, "/health", 10};
   EXPECT_EQ(handler.handle_request(request).version(), 10u);
 }
+
+TEST(HealthHandlerTest, ReportsItsName) {
+  HealthHandler handler;
+  EXPECT_EQ(handler.HandlerName(MakeRequest("/health")), "HealthHandler");
+}

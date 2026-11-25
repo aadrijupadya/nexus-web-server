@@ -3,6 +3,8 @@
 
 #include "http_types.h"
 
+#include <string>
+
 // Base interface for long-lived request handlers.
 //
 // A handler is constructed once for a configured location and can serve
@@ -15,6 +17,13 @@ class RequestHandler {
   // Accepts a parsed HTTP request and returns a structured HTTP response.
   // The server core is responsible for serializing the response.
   virtual Response handle_request(const Request& request) = 0;
+
+  // Name of the handler that serves this request, reported in the
+  // [ResponseMetrics] log line. Concrete handlers return their own name;
+  // the router returns the name of the handler the request routes to.
+  virtual std::string HandlerName(const Request& /*request*/) const {
+    return "Unknown";
+  }
 };
 
 #endif

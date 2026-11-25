@@ -7,6 +7,10 @@
 class EchoHandler : public RequestHandler {
  public:
   Response handle_request(const Request& request) override;
+
+  std::string HandlerName(const Request&) const override {
+    return "EchoHandler";
+  }
 };
 
 #endif
