@@ -45,6 +45,10 @@ add_library(config_parser src/config_parser.cc)
 add_library(crud_store src/file_crud_store.cc)
 target_link_libraries(crud_store PUBLIC Boost::system Boost::filesystem)
 
+# Cache store library
+add_library(cache_store src/cache_store.cc)
+target_link_libraries(cache_store PUBLIC Threads::Threads Boost::system)
+
 # Handler library
 add_library(request_handlers
     src/crud_handler.cc
@@ -118,6 +122,11 @@ add_executable(fake_crud_store_test tests/fake_crud_store_test.cc)
 target_link_libraries(fake_crud_store_test PRIVATE crud_store gtest_main)
 gtest_discover_tests(fake_crud_store_test)
 
+# Cache store unit tests
+add_executable(cache_store_test tests/cache_store_test.cc)
+target_link_libraries(cache_store_test PRIVATE cache_store gtest_main)
+gtest_discover_tests(cache_store_test)
+
 # CRUD handler unit tests (uses FakeCrudStore, no filesystem access)
 add_executable(crud_handler_test tests/crud_handler_test.cc)
 target_link_libraries(crud_handler_test PRIVATE request_handlers gtest_main)
@@ -177,8 +186,8 @@ set_tests_properties(crud_integration_test PROPERTIES TIMEOUT 30)
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
 generate_coverage_report(
-    TARGETS webserver server_lib config_parser request_handlers crud_store
-    TESTS config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test health_handler_test request_router_test handler_config_test handler_factory_test logger_test)
+    TARGETS webserver server_lib config_parser request_handlers crud_store cache_store
+    TESTS cache_store_test config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test health_handler_test request_router_test handler_config_test handler_factory_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.
