@@ -223,3 +223,12 @@ add_test(
             "${CMAKE_CURRENT_BINARY_DIR}/no_root_location.conf"
 )
 set_tests_properties(WebserverMissingRootLocation PROPERTIES WILL_FAIL TRUE)
+
+# Cache policy library
+add_library(cache_policy src/cache_policy.cc)
+target_link_libraries(cache_policy PUBLIC Boost::system)
+
+# Cache policy unit tests
+add_executable(cache_policy_test tests/cache_policy_test.cc)
+target_link_libraries(cache_policy_test PRIVATE cache_policy gtest_main)
+gtest_discover_tests(cache_policy_test)
