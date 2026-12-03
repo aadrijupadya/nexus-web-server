@@ -185,9 +185,6 @@ set_tests_properties(crud_integration_test PROPERTIES TIMEOUT 30)
 
 # Code coverage: cmake -DCMAKE_BUILD_TYPE=Coverage .. && make coverage
 include(cmake/CodeCoverageReportConfig.cmake)
-generate_coverage_report(
-    TARGETS webserver server_lib config_parser request_handlers crud_store cache_store
-    TESTS cache_store_test config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test health_handler_test request_router_test handler_config_test handler_factory_test logger_test)
 
 # Webserver startup validation tests.
 # These exercise error-handling paths in server_main.cc.
@@ -232,3 +229,16 @@ target_link_libraries(cache_policy PUBLIC Boost::system)
 add_executable(cache_policy_test tests/cache_policy_test.cc)
 target_link_libraries(cache_policy_test PRIVATE cache_policy gtest_main)
 gtest_discover_tests(cache_policy_test)
+
+# Cache freshness library
+add_library(cache_freshness src/cache_freshness.cc)
+target_link_libraries(cache_freshness PUBLIC cache_store)
+
+# Cache freshness unit tests
+add_executable(cache_freshness_test tests/cache_freshness_test.cc)
+target_link_libraries(cache_freshness_test PRIVATE cache_freshness gtest_main)
+gtest_discover_tests(cache_freshness_test)
+
+generate_coverage_report(
+    TARGETS webserver server_lib config_parser request_handlers crud_store cache_store cache_policy cache_freshness
+    TESTS cache_freshness_test cache_policy_test cache_store_test config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test health_handler_test request_router_test handler_config_test handler_factory_test logger_test)
