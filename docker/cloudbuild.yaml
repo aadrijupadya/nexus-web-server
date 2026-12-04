@@ -30,4 +30,14 @@ steps:
     '-t', 'git-good:coverage',
     '.'
   ]
-images: ['gcr.io/$PROJECT_ID/git-good:base', 'gcr.io/$PROJECT_ID/git-good:latest']
+- name: 'gcr.io/cloud-builders/docker'
+  args: [
+    'build',
+    '-f', 'docker/proxy-origin.Dockerfile',
+    '-t', 'gcr.io/$PROJECT_ID/git-good-origin:latest',
+    'docker'
+  ]
+images:
+- 'gcr.io/$PROJECT_ID/git-good:base'
+- 'gcr.io/$PROJECT_ID/git-good:latest'
+- 'gcr.io/$PROJECT_ID/git-good-origin:latest'

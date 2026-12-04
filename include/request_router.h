@@ -15,6 +15,8 @@ class RequestRouter : public RequestHandler {
 
   Response handle_request(const Request& request) override;
 
+  bool RedactQueryInLogs(const Request& request) const override;
+
   // Name of the handler the request routes to, or "None" when the
   // target is invalid or no route matches.
   std::string HandlerName(const Request& request) const override;

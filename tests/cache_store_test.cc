@@ -345,3 +345,42 @@ TEST_F(CacheStoreTest, ConcurrentFetchesPreserveCacheInvariants) {
   EXPECT_EQ(store.Bytes(), expected_bytes);
   EXPECT_EQ(store.Size(), expected_entries);
 }
+TEST_F(CacheStoreTest, CommitFetchCountsEntryEvictionsAndResetsOutput) {
+  CacheStore store(100, 1, 50);
+  std::size_t evictions = 99;
+  ASSERT_TRUE(store.CommitFetch("A", store.BeginFetch("A"),
+                                MakeSnapshot("a"), &evictions));
+  EXPECT_EQ(evictions, 0u);
+
+  ASSERT_TRUE(store.CommitFetch("B", store.BeginFetch("B"),
+                                MakeSnapshot("b"), &evictions));
+  EXPECT_EQ(evictions, 1u);
+  EXPECT_FALSE(store.Get("A", now_));
+
+  ASSERT_TRUE(store.CommitFetch("B", store.BeginFetch("B"),
+                                MakeSnapshot("updated"), &evictions));
+  EXPECT_EQ(evictions, 0u);
+  evictions = 99;
+  EXPECT_FALSE(store.CommitFetch("B", 0, MakeSnapshot("old"), &evictions));
+  EXPECT_EQ(evictions, 0u);
+}
+
+TEST_F(CacheStoreTest, CommitFetchCountsByteEvictionsAndAcceptsNullOutput) {
+  CacheStore store(8, 10, 7);
+  ASSERT_TRUE(store.CommitFetch("A", store.BeginFetch("A"),
+                                MakeSnapshot("aa"), nullptr));
+  ASSERT_TRUE(store.Put("B", MakeSnapshot("bb")));
+
+  std::size_t evictions = 99;
+  ASSERT_TRUE(store.CommitFetch("C", store.BeginFetch("C"),
+                                MakeSnapshot("1234567"), &evictions));
+  EXPECT_EQ(evictions, 2u);
+  EXPECT_EQ(store.Size(), 1u);
+  EXPECT_EQ(store.Bytes(), 8u);
+  EXPECT_TRUE(store.Get("C", now_));
+
+  ASSERT_TRUE(store.CommitFetch("D", store.BeginFetch("D"),
+                                MakeSnapshot("d"), nullptr));
+  EXPECT_FALSE(store.Get("C", now_));
+  EXPECT_TRUE(store.Get("D", now_));
+}

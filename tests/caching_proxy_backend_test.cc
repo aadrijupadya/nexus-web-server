@@ -8,6 +8,7 @@
 #include <future>
 #include <sstream>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 
@@ -15,7 +16,8 @@ using Seconds = std::chrono::seconds;
 
 class CachingProxyBackendTest : public testing::Test {
  protected:
-  CachingProxyHandler::Forward MakeBackend(std::size_t bytes = 4096) {
+  CachingProxyHandler::Forward MakeBackend(std::size_t bytes = 4096,
+                                            ProxyMetricsSink sink = {}) {
     CachingProxyConfig config{"origin", 80, Seconds(1), 1024, 1, bytes, 10, 1024};
     return MakeCachingProxyBackend(config, [this](const Request& request) {
       ++calls;
@@ -23,7 +25,8 @@ class CachingProxyBackendTest : public testing::Test {
       response.set(http::field::cache_control, cache_control);
       response.body() = std::string(request.target());
       return ProxyFetchResult{std::move(response), error};
-    }, [this] { return now; });
+    }, [this] { return now; }, CacheFreshness::WallClock::now,
+       std::move(sink));
   }
 
   Request Get(const char* target = "/?key=1") {
@@ -106,13 +109,64 @@ TEST(CachingProxyFactoryTest, InvalidOptionsFailDuringRouterConstruction) {
 }
 
 TEST_F(CachingProxyBackendTest, ReturnsUnavailableWhileOriginPermitIsHeld) {
+  std::vector<ProxyCacheMetrics> records;
   CachingProxyHandler::Forward serve;
   CachingProxyConfig config{"origin", 80, Seconds(1), 1024, 1, 0, 10, 1024};
   serve = MakeCachingProxyBackend(config, [&](const Request&) {
     EXPECT_EQ(serve(Get("/nested")).result(), http::status::service_unavailable);
     return ProxyFetchResult{Response{http::status::ok, 11}};
-  });
+  }, CacheFreshness::Clock::now, CacheFreshness::WallClock::now,
+     [&](const ProxyCacheMetrics& metrics) { records.push_back(metrics); });
   EXPECT_EQ(serve(Get()).result(), http::status::ok);
+  ASSERT_EQ(records.size(), 2u);
+  EXPECT_STREQ(records[0].outcome, "OVERLOADED");
+  EXPECT_EQ(records[0].status, 503u);
+  EXPECT_FALSE(records[0].fetched);
+}
+
+TEST_F(CachingProxyBackendTest, ReportsCacheOutcomesAndResponseStatus) {
+  std::vector<ProxyCacheMetrics> records;
+  auto serve = MakeBackend(4096, [&](const ProxyCacheMetrics& metrics) {
+    records.push_back(metrics);
+  });
+
+  auto request = Get();
+  request.set(http::field::authorization, "private");
+  serve(request);
+  request.erase(http::field::authorization);
+  request.set(http::field::cache_control, "only-if-cached");
+  serve(request);
+  request.erase(http::field::cache_control);
+  serve(request);
+  serve(request);
+  request.set(http::field::range, "bytes=0-1");
+  serve(request);
+  error = http::status::gateway_timeout;
+  serve(request);
+
+  ASSERT_EQ(records.size(), 6u);
+  const char* outcomes[] = {"REJECTED", "UNCACHED", "MISS", "HIT", "BYPASS", "ERROR"};
+  const unsigned statuses[] = {403, 504, 200, 200, 200, 504};
+  const bool fetched[] = {false, false, true, false, true, true};
+  for (std::size_t i = 0; i < records.size(); ++i) {
+    EXPECT_STREQ(records[i].outcome, outcomes[i]);
+    EXPECT_EQ(records[i].status, statuses[i]);
+    EXPECT_EQ(records[i].fetched, fetched[i]);
+  }
+}
+
+TEST_F(CachingProxyBackendTest, SwallowsMetricsSinkFailureDuringUnwinding) {
+  CachingProxyConfig config{"origin", 80, Seconds(1), 1024, 1, 0, 10, 1024};
+  auto serve = MakeCachingProxyBackend(config, [](const Request&) -> ProxyFetchResult {
+    throw std::logic_error("origin failure");
+  }, CacheFreshness::Clock::now, CacheFreshness::WallClock::now,
+     [](const ProxyCacheMetrics& metrics) {
+       EXPECT_STREQ(metrics.outcome, "ERROR");
+       EXPECT_EQ(metrics.status, 500u);
+       EXPECT_TRUE(metrics.fetched);
+       throw std::runtime_error("metrics sink failure");
+     });
+  EXPECT_THROW(serve(Get()), std::logic_error);
 }
 
 TEST(CachingProxyBackendFramingTest, FramesChunkedMissAndCachedHit) {

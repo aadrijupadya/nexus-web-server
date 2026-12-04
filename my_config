@@ -26,3 +26,15 @@ location /health {
 location / {
     handler not_found;
 }
+
+location /proxy {
+    handler caching_proxy;
+    upstream_host 127.0.0.1;
+    upstream_port 8081;
+    upstream_timeout_ms 2000;
+    max_response_bytes 1048576;
+    max_inflight 25;
+    cache_max_bytes 8388608;
+    cache_max_entries 128;
+    cache_max_object_bytes 1048576;
+}

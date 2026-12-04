@@ -1,0 +1,10 @@
+description: Number of LRU entries removed for capacity per cache request.
+filter: 'textPayload =~ "\\[CacheMetrics\\] outcome="'
+metricDescriptor:
+  metricKind: DELTA
+  valueType: DISTRIBUTION
+  unit: "1"
+valueExtractor: 'REGEXP_EXTRACT(textPayload, "eviction_count=([0-9]+)")'
+bucketOptions:
+  explicitBuckets:
+    bounds: [1, 2, 4, 8, 16, 32, 64, 128]

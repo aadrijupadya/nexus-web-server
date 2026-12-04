@@ -156,14 +156,17 @@ void session::handle_read(const boost::system::error_code& error,
 
 void session::process_request(Request request,
                               std::chrono::steady_clock::time_point start) {
+  // Look up the name before running the handler so a 500 response can still
+  // be attributed to the handler that threw.
+  const std::string handler_name = handler_->HandlerName(request);
+  std::string log_target(request.target());
+  if (handler_->RedactQueryInLogs(request)) {
+    log_target = log_target.substr(0, log_target.find_first_of("?#"));
+  }
   BOOST_LOG_TRIVIAL(info)
       << "Request from " << ClientAddress(socket_)
       << ": " << request.method_string()
-      << " " << request.target();
-
-  // Looked up before the handler runs so the name is still known if the
-  // handler throws and the response becomes a 500.
-  const std::string handler_name = handler_->HandlerName(request);
+      << " " << log_target;
 
   try {
     Response result = handler_->handle_request(request);
@@ -187,7 +190,7 @@ void session::process_request(Request request,
     response_.reset(new Response(std::move(failure)));
   }
 
-  LogResponseMetrics(response_->result_int(), std::string(request.target()),
+  LogResponseMetrics(response_->result_int(), log_target,
                      ClientAddress(socket_), handler_name, start);
 }
 

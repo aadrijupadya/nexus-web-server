@@ -5,3 +5,4 @@ build_*
 mirror
 build_coverage/
 crud_data
+/docker/proxy-release.env

@@ -71,6 +71,11 @@ Response RequestRouter::handle_request(const Request& request) {
   return selected->handle_request(request);
 }
 
+bool RequestRouter::RedactQueryInLogs(const Request& request) const {
+  const auto selected = SelectHandler(request);
+  return selected && selected->RedactQueryInLogs(request);
+}
+
 std::string RequestRouter::HandlerName(const Request& request) const {
   std::shared_ptr<RequestHandler> selected = SelectHandler(request);
   return selected ? selected->HandlerName(request) : "None";

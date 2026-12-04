@@ -1,0 +1,59 @@
+{
+  "displayName": "git-good caching proxy",
+  "gridLayout": {
+    "columns": "1",
+    "widgets": [
+      {
+        "title": "Cache hit ratio",
+        "xyChart": {
+          "dataSets": [
+            {
+              "timeSeriesQuery": {
+                "prometheusQuery": "(sum(rate({\"logging.googleapis.com/user/git_good_proxy_requests\",monitored_resource=\"gce_instance\",outcome=\"HIT\"}[5m])) or 0 * sum(rate({\"logging.googleapis.com/user/git_good_proxy_requests\",monitored_resource=\"gce_instance\",outcome=\"MISS\"}[5m]))) / sum(rate({\"logging.googleapis.com/user/git_good_proxy_requests\",monitored_resource=\"gce_instance\",outcome=~\"HIT|MISS\"}[5m]))"
+              },
+              "plotType": "LINE"
+            }
+          ],
+          "yAxis": {
+            "label": "Fraction of hits and misses",
+            "scale": "LINEAR"
+          }
+        }
+      },
+      {
+        "title": "Upstream latency (p95)",
+        "xyChart": {
+          "dataSets": [
+            {
+              "timeSeriesQuery": {
+                "prometheusQuery": "histogram_quantile(0.95, sum by (le) (rate({\"logging.googleapis.com/user/git_good_proxy_upstream_bucket\",monitored_resource=\"gce_instance\"}[5m])))"
+              },
+              "plotType": "LINE"
+            }
+          ],
+          "yAxis": {
+            "label": "Milliseconds",
+            "scale": "LINEAR"
+          }
+        }
+      },
+      {
+        "title": "Cache evictions",
+        "xyChart": {
+          "dataSets": [
+            {
+              "timeSeriesQuery": {
+                "prometheusQuery": "sum(increase({\"logging.googleapis.com/user/git_good_proxy_evictions_sum\",monitored_resource=\"gce_instance\"}[5m]))"
+              },
+              "plotType": "LINE"
+            }
+          ],
+          "yAxis": {
+            "label": "Evictions per 5 minutes",
+            "scale": "LINEAR"
+          }
+        }
+      }
+    ]
+  }
+}

@@ -15,6 +15,7 @@ class CachingProxyHandler : public RequestHandler {
   bool MatchesPath(const std::string& path,
                    const std::string& prefix) const override;
   Response handle_request(const Request& request) override;
+  bool RedactQueryInLogs(const Request&) const override { return true; }
   std::string HandlerName(const Request&) const override {
     return "CachingProxyHandler";
   }

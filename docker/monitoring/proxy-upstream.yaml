@@ -1,0 +1,10 @@
+description: Elapsed milliseconds for attempted origin requests.
+filter: 'textPayload =~ "\\[CacheMetrics\\] outcome=" AND textPayload:"upstream_attempted=1"'
+metricDescriptor:
+  metricKind: DELTA
+  valueType: DISTRIBUTION
+  unit: ms
+valueExtractor: 'REGEXP_EXTRACT(textPayload, "upstream_ms=([0-9]+)")'
+bucketOptions:
+  explicitBuckets:
+    bounds: [1, 5, 10, 25, 50, 100, 150, 250, 500, 1000, 2000, 5000]

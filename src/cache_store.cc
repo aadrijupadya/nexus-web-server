@@ -4,8 +4,8 @@
 #include <stdexcept>
 #include <utility>
 
-CacheStore::CacheStore(size_t max_bytes, size_t max_entries,
-                       size_t max_object_bytes)
+CacheStore::CacheStore(std::size_t max_bytes, std::size_t max_entries,
+                       std::size_t max_object_bytes)
     : max_bytes_(max_bytes),
       max_entries_(max_entries),
       max_object_bytes_(max_object_bytes) {}
@@ -41,7 +41,8 @@ bool CacheStore::Put(const std::string& key,
 }
 
 bool CacheStore::PutLocked(const std::string& key,
-                           ResponseSnapshot snapshot) {
+                           ResponseSnapshot snapshot,
+                           std::size_t* eviction_count) {
   auto reject = [&]() {
     EraseLocked(key);
     return false;
@@ -54,9 +55,9 @@ bool CacheStore::PutLocked(const std::string& key,
     return reject();
   }
 
-  size_t object_bytes = 0;
+  std::size_t object_bytes = 0;
 
-  auto account = [&](size_t n) {
+  auto account = [&](std::size_t n) {
     if (n > max_object_bytes_ - object_bytes) return false;
     object_bytes += n;
     return true;
@@ -78,7 +79,7 @@ bool CacheStore::PutLocked(const std::string& key,
     return reject();
   }
 
-  const size_t bytes = object_bytes + key.size();
+  const std::size_t bytes = object_bytes + key.size();
 
   auto stored =
       std::make_shared<const ResponseSnapshot>(std::move(snapshot));
@@ -88,6 +89,7 @@ bool CacheStore::PutLocked(const std::string& key,
   while (entries_.size() >= max_entries_ ||
          bytes > max_bytes_ - bytes_) {
     Remove(entries_.find(recency_.back()));
+    if (eviction_count) ++*eviction_count;
   }
 
   recency_.push_front(key);
@@ -180,14 +182,15 @@ bool CacheStore::FinishFetchLocked(
 
 bool CacheStore::CommitFetch(
     const std::string& key, Sequence sequence,
-    ResponseSnapshot snapshot) {
+    ResponseSnapshot snapshot, std::size_t* eviction_count) {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (eviction_count) *eviction_count = 0;
 
   if (!FinishFetchLocked(key, sequence, true)) {
     return false;
   }
 
-  return PutLocked(key, std::move(snapshot));
+  return PutLocked(key, std::move(snapshot), eviction_count);
 }
 
 bool CacheStore::InvalidateFetch(
@@ -208,17 +211,17 @@ void CacheStore::CancelFetch(
   FinishFetchLocked(key, sequence, false);
 }
 
-size_t CacheStore::Size() const {
+std::size_t CacheStore::Size() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return entries_.size();
 }
 
-size_t CacheStore::Bytes() const {
+std::size_t CacheStore::Bytes() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return bytes_;
 }
 
-size_t CacheStore::TrackedFetchKeys() const {
+std::size_t CacheStore::TrackedFetchKeys() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return fetch_states_.size();
 }

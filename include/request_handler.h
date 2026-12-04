@@ -24,6 +24,11 @@ class RequestHandler {
     return path.compare(0, prefix.size(), prefix) == 0;
   }
 
+  // Whether request logs should omit the query and fragment.
+  virtual bool RedactQueryInLogs(const Request& /*request*/) const {
+    return false;
+  }
+
   // Name of the handler that serves this request, reported in the
   // [ResponseMetrics] log line. Concrete handlers return their own name;
   // the router returns the name of the handler the request routes to.

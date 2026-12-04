@@ -26,8 +26,8 @@ class CacheStore {
   using Snapshot = std::shared_ptr<const ResponseSnapshot>;
   using Sequence = uint64_t;
 
-  CacheStore(size_t max_bytes, size_t max_entries,
-             size_t max_object_bytes);
+  CacheStore(std::size_t max_bytes, std::size_t max_entries,
+             std::size_t max_object_bytes);
 
   Snapshot Get(const std::string& key, Clock::time_point now);
   bool Put(const std::string& key, ResponseSnapshot snapshot);
@@ -37,20 +37,21 @@ class CacheStore {
   Sequence BeginFetch(const std::string& key);
 
   bool CommitFetch(const std::string& key, Sequence sequence,
-                   ResponseSnapshot snapshot);
+                   ResponseSnapshot snapshot,
+                   std::size_t* eviction_count = nullptr);
 
   bool InvalidateFetch(const std::string& key, Sequence sequence);
 
   void CancelFetch(const std::string& key, Sequence sequence);
 
-  size_t Size() const;
-  size_t Bytes() const;
-  size_t TrackedFetchKeys() const;
+  std::size_t Size() const;
+  std::size_t Bytes() const;
+  std::size_t TrackedFetchKeys() const;
 
  private:
   struct Entry {
     Snapshot snapshot;
-    size_t bytes;
+    std::size_t bytes;
     std::list<std::string>::iterator recency;
   };
 
@@ -64,19 +65,20 @@ class CacheStore {
 
   // Caller must hold mutex_ for these helpers.
   void Remove(Entries::iterator entry);
-  bool PutLocked(const std::string& key, ResponseSnapshot snapshot);
+  bool PutLocked(const std::string& key, ResponseSnapshot snapshot,
+                 std::size_t* eviction_count = nullptr);
   void EraseLocked(const std::string& key);
   bool FinishFetchLocked(const std::string& key,
                          Sequence sequence, bool commit);
 
-  const size_t max_bytes_;
-  const size_t max_entries_;
-  const size_t max_object_bytes_;
+  const std::size_t max_bytes_;
+  const std::size_t max_entries_;
+  const std::size_t max_object_bytes_;
 
   mutable std::mutex mutex_;
   Entries entries_;
   std::list<std::string> recency_;
-  size_t bytes_ = 0;
+  std::size_t bytes_ = 0;
 
   Sequence next_sequence_ = 0;
   FetchStates fetch_states_;

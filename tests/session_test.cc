@@ -1,10 +1,15 @@
 
 #include "session.h"
 
+#include "caching_proxy_handler.h"
+#include "request_router.h"
+
 #include <gtest/gtest.h>
 
 #include <boost/asio.hpp>
 #include <boost/beast/http.hpp>
+#include <boost/log/core.hpp>
+#include <boost/log/utility/setup/console.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -414,6 +419,40 @@ TEST_F(SessionTest, ReusesHandlerAcrossSeparateSessions) {
   EXPECT_EQ(handler_->calls, 2);
   EXPECT_EQ(handler_->last_target, "/second");
   EXPECT_EQ(handler_->last_body, "second");
+}
+
+TEST_F(SessionTest, RedactsProxyQueryInRequestAndResponseLogs) {
+  auto router = std::make_shared<RequestRouter>();
+  std::string origin_target;
+  router->AddRoute("/proxy", std::make_shared<CachingProxyHandler>(
+      "/proxy", [&](const Request& request) {
+        origin_target = std::string(request.target());
+        return Response{http::status::ok, request.version()};
+      }));
+
+  tcp::acceptor acceptor(service_, tcp::endpoint(tcp::v4(), 0));
+  tcp::socket proxy_client(service_);
+  proxy_client.connect({boost::asio::ip::address_v4::loopback(),
+                        acceptor.local_endpoint().port()});
+  auto proxy_session = std::make_shared<session>(service_, router);
+  acceptor.accept(proxy_session->socket());
+  proxy_session->start();
+
+  std::ostringstream logs;
+  auto sink = boost::log::add_console_log(logs);
+  const std::string request =
+      "GET /proxy/demo?private_marker=secret HTTP/1.1\r\nHost: localhost\r\n\r\n";
+  boost::asio::write(proxy_client, boost::asio::buffer(request));
+  proxy_client.non_blocking(true);
+  const auto wire = ReadSocketUntilClosed(proxy_client);
+  boost::log::core::get()->remove_sink(sink);
+
+  EXPECT_EQ(wire.find("HTTP/1.1 200 OK"), 0u);
+  EXPECT_EQ(origin_target, "/demo?private_marker=secret");
+  EXPECT_NE(logs.str().find("GET /proxy/demo"), std::string::npos);
+  EXPECT_NE(logs.str().find("[ResponseMetrics] code=200 path=/proxy/demo "),
+            std::string::npos);
+  EXPECT_EQ(logs.str().find("private_marker"), std::string::npos);
 }
 
 TEST_F(SessionTest, RecoversFromThrowingHandler) {

@@ -1,0 +1,12 @@
+description: Caching proxy requests by outcome.
+filter: 'textPayload =~ "\\[CacheMetrics\\] outcome="'
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  unit: "1"
+  labels:
+    - key: outcome
+      valueType: STRING
+      description: HIT, MISS, BYPASS, REJECTED, UNCACHED, OVERLOADED, or ERROR.
+labelExtractors:
+  outcome: 'REGEXP_EXTRACT(textPayload, "outcome=([A-Z]+)")'
