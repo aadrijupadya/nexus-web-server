@@ -25,8 +25,13 @@ bool CachingProxyHandler::MatchesPath(const std::string& path,
 }
 
 Response CachingProxyHandler::handle_request(const Request& request) {
+  auto empty = [&](http::status status) {
+    Response response{status, request.version()};
+    response.prepare_payload();
+    return response;
+  };
   if (request.method() != http::verb::get) {
-    Response response{http::status::method_not_allowed, request.version()};
+    auto response = empty(http::status::method_not_allowed);
     response.set(http::field::allow, "GET");
     return response;
   }
@@ -35,10 +40,10 @@ Response CachingProxyHandler::handle_request(const Request& request) {
   const auto query = target.find('?');
   if (target.empty() || target.front() != '/' ||
       target.find('#') != std::string::npos || !request.body().empty()) {
-    return Response{http::status::bad_request, request.version()};
+    return empty(http::status::bad_request);
   }
   if (!MatchesPath(target.substr(0, query), prefix_)) {
-    return Response{http::status::not_found, request.version()};
+    return empty(http::status::not_found);
   }
 
   std::string origin_target = prefix_ == "/" ? target : target.substr(prefix_.size());

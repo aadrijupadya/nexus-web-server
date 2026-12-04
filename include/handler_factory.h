@@ -10,7 +10,7 @@
 // Creates a long-lived request handler from a validated location block.
 //
 // handler_type is one of the common-API names: "echo", "static", "crud",
-// "health", or "not_found". location is the URL prefix the handler is routed under
+// "health", "caching_proxy", or "not_found". location is the URL prefix the handler is routed under
 // (used as the static handler's URL prefix). location_config is the
 // parsed location block; the factory reads handler-specific options out
 // of it, such as the named "root" directive for static handlers or

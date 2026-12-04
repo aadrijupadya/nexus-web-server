@@ -1,4 +1,5 @@
 #include "handler_factory.h"
+#include "caching_proxy_backend.h"
 
 #include "crud_handler.h"
 #include "echo_handler.h"
@@ -77,6 +78,11 @@ std::shared_ptr<RequestHandler> CreateHandler(
     const std::string& handler_type,
     const std::string& location,
     const NginxConfig& location_config) {
+  if (handler_type == "caching_proxy") {
+    const auto config = ParseCachingProxyConfig(location_config, location);
+    return std::make_shared<CachingProxyHandler>(
+        location, MakeCachingProxyBackend(config, MakeProxyOriginFetch(config)));
+  }
   if (handler_type == "echo") {
     RequireNoOptions(handler_type, location, location_config);
     return std::make_shared<EchoHandler>();
