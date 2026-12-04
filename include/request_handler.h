@@ -18,6 +18,12 @@ class RequestHandler {
   // The server core is responsible for serializing the response.
   virtual Response handle_request(const Request& request) = 0;
 
+  // The router passes the path without its query or fragment.
+  virtual bool MatchesPath(const std::string& path,
+                           const std::string& prefix) const {
+    return path.compare(0, prefix.size(), prefix) == 0;
+  }
+
   // Name of the handler that serves this request, reported in the
   // [ResponseMetrics] log line. Concrete handlers return their own name;
   // the router returns the name of the handler the request routes to.

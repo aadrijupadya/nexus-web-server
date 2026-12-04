@@ -52,6 +52,7 @@ target_link_libraries(cache_store PUBLIC Threads::Threads Boost::system)
 # Handler library
 add_library(request_handlers
     src/caching_proxy_config.cc
+    src/caching_proxy_handler.cc
     src/crud_handler.cc
     src/echo_handler.cc
     src/static_file_handler.cc
@@ -142,6 +143,11 @@ gtest_discover_tests(request_router_test)
 add_executable(handler_config_test tests/handler_config_test.cc)
 target_link_libraries(handler_config_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(handler_config_test)
+
+# Caching proxy request path unit tests
+add_executable(caching_proxy_handler_test tests/caching_proxy_handler_test.cc)
+target_link_libraries(caching_proxy_handler_test PRIVATE request_handlers gtest_main)
+gtest_discover_tests(caching_proxy_handler_test)
 
 # Caching proxy configuration unit tests
 add_executable(caching_proxy_config_test tests/caching_proxy_config_test.cc)
@@ -247,4 +253,4 @@ gtest_discover_tests(cache_freshness_test)
 
 generate_coverage_report(
     TARGETS webserver server_lib config_parser request_handlers crud_store cache_store cache_policy cache_freshness
-    TESTS caching_proxy_config_test cache_freshness_test cache_policy_test cache_store_test config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test health_handler_test request_router_test handler_config_test handler_factory_test logger_test)
+    TESTS caching_proxy_handler_test caching_proxy_config_test cache_freshness_test cache_policy_test cache_store_test config_parser_test file_crud_store_test fake_crud_store_test crud_handler_test session_test server_test echo_handler_test static_file_handler_test static_handler_config_test not_found_handler_test health_handler_test request_router_test handler_config_test handler_factory_test logger_test)
