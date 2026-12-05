@@ -168,8 +168,13 @@ gtest_discover_tests(caching_proxy_config_test)
 
 # Upstream HTTP client unit tests (A9 origin fetch, mock origin server)
 add_executable(upstream_http_client_test tests/upstream_http_client_test.cc)
-target_link_libraries(upstream_http_client_test PRIVATE upstream_http_client gtest_main)
+target_link_libraries(upstream_http_client_test PRIVATE upstream_http_client gtest_main Threads::Threads)
 gtest_discover_tests(upstream_http_client_test PROPERTIES TIMEOUT 30)
+
+# Upstream proxy integration test (handler + client + mock origin)
+add_executable(upstream_proxy_integration_test tests/upstream_proxy_integration_test.cc)
+target_link_libraries(upstream_proxy_integration_test PRIVATE request_handlers upstream_http_client gtest_main Threads::Threads)
+gtest_discover_tests(upstream_proxy_integration_test PROPERTIES TIMEOUT 30)
 
 # Handler factory unit tests
 add_executable(handler_factory_test tests/handler_factory_test.cc)
