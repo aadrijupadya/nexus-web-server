@@ -49,6 +49,10 @@ target_link_libraries(crud_store PUBLIC Boost::system Boost::filesystem)
 add_library(cache_store src/cache_store.cc)
 target_link_libraries(cache_store PUBLIC Threads::Threads Boost::system)
 
+# Upstream HTTP client library (A9 caching reverse proxy origin fetch)
+add_library(upstream_http_client src/upstream_http_client.cc)
+target_link_libraries(upstream_http_client PUBLIC Boost::system Threads::Threads)
+
 # Handler library
 add_library(request_handlers
     src/caching_proxy_backend.cc
