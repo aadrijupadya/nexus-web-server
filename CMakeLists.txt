@@ -166,6 +166,11 @@ add_executable(caching_proxy_config_test tests/caching_proxy_config_test.cc)
 target_link_libraries(caching_proxy_config_test PRIVATE request_handlers gtest_main)
 gtest_discover_tests(caching_proxy_config_test)
 
+# Upstream HTTP client unit tests (A9 origin fetch, mock origin server)
+add_executable(upstream_http_client_test tests/upstream_http_client_test.cc)
+target_link_libraries(upstream_http_client_test PRIVATE upstream_http_client gtest_main)
+gtest_discover_tests(upstream_http_client_test PROPERTIES TIMEOUT 30)
+
 # Handler factory unit tests
 add_executable(handler_factory_test tests/handler_factory_test.cc)
 target_link_libraries(handler_factory_test PRIVATE request_handlers gtest_main)
