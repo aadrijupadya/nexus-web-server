@@ -232,6 +232,58 @@ TEST(UpstreamHttpClientTest, ConfigPortAbove65535Throws) {
   EXPECT_THROW(UpstreamHttpClient client(config), std::invalid_argument);
 }
 
+TEST(UpstreamHttpClientTest, SlowOriginReturns504) {
+  MockOrigin origin(
+      [](const Request&) { return TextResponse(http::status::ok, "slow"); },
+      std::chrono::milliseconds(500));
+  auto client =
+      ClientFor(origin.port(), std::chrono::milliseconds(100));
+
+  const Response response = client->Fetch(Get("/slow"));
+
+  EXPECT_EQ(response.result(), http::status::gateway_timeout);
+}
+
+TEST(UpstreamHttpClientTest, OversizedBodyReturns502) {
+  MockOrigin origin([](const Request&) {
+    return TextResponse(http::status::ok, std::string(100, 'x'));
+  });
+  auto client = ClientFor(origin.port(), std::chrono::milliseconds(5000),
+                          /*max_bytes=*/16);
+
+  const Response response = client->Fetch(Get("/big"));
+
+  EXPECT_EQ(response.result(), http::status::bad_gateway);
+}
+
+TEST(UpstreamHttpClientTest, InflightCapReturns503InsteadOfBlocking) {
+  // With max_inflight 1 and a 300ms origin, a second concurrent fetch
+  // must fail fast with 503 instead of waiting for a slot.
+  MockOrigin origin(
+      [](const Request&) { return TextResponse(http::status::ok, "ok"); },
+      std::chrono::milliseconds(300));
+  auto client = ClientFor(origin.port(), std::chrono::milliseconds(5000),
+                          1024 * 1024, /*max_inflight=*/1);
+
+  std::atomic<int> ok_count{0};
+  std::atomic<int> unavailable_count{0};
+  auto fetch_once = [&] {
+    const auto status = client->Fetch(Get("/slow")).result();
+    if (status == http::status::ok) {
+      ++ok_count;
+    } else if (status == http::status::service_unavailable) {
+      ++unavailable_count;
+    }
+  };
+  std::thread first(fetch_once);
+  std::thread second(fetch_once);
+  first.join();
+  second.join();
+
+  EXPECT_EQ(ok_count.load(), 1);
+  EXPECT_EQ(unavailable_count.load(), 1);
+}
+
 TEST(UpstreamHttpClientTest, InvalidArgumentsThrow) {
   EXPECT_THROW(UpstreamHttpClient("", 80, std::chrono::milliseconds(100),
                                   1024, 1),
