@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 460" role="img" aria-label="Startup builds the router once from the config file; at runtime the event loop hands each request to a request thread, the router picks one of six handlers, and the static, crud and caching_proxy handlers use files, a data directory, an in-memory cache and the origin.">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <rect width="900" height="460" rx="12" fill="#ffffff"/>
+  <g font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328">
+
+    <!-- Section labels -->
+    <text x="20" y="20" font-size="11" font-weight="600" fill="#57606a" letter-spacing="1">STARTUP (ONCE)</text>
+    <text x="20" y="150" font-size="11" font-weight="600" fill="#57606a" letter-spacing="1">EACH REQUEST</text>
+
+    <!-- Startup pipeline -->
+    <g fill="#f6f8fa" stroke="#57606a" stroke-width="1.2">
+      <rect x="20" y="30" width="170" height="44" rx="6"/>
+      <rect x="240" y="30" width="170" height="44" rx="6"/>
+      <rect x="460" y="30" width="170" height="44" rx="6"/>
+      <rect x="680" y="30" width="170" height="44" rx="6"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="105" y="57">config file</text>
+      <text x="325" y="57" font-family="ui-monospace, Menlo, monospace" font-size="12">NginxConfigParser</text>
+      <text x="545" y="57" font-family="ui-monospace, Menlo, monospace" font-size="12">BuildRouter</text>
+      <text x="765" y="57" font-family="ui-monospace, Menlo, monospace" font-size="12">HandlerFactory</text>
+    </g>
+    <g stroke="#57606a" stroke-width="1.4" marker-end="url(#arrow)">
+      <line x1="190" y1="52" x2="238" y2="52"/>
+      <line x1="410" y1="52" x2="458" y2="52"/>
+      <line x1="630" y1="52" x2="678" y2="52"/>
+      <line x1="765" y1="74" x2="765" y2="158"/>
+    </g>
+    <text x="775" y="120" fill="#57606a" font-size="12">builds</text>
+
+    <!-- Runtime row -->
+    <g fill="#ddf4ff" stroke="#0969da" stroke-width="1.2">
+      <rect x="20" y="160" width="150" height="56" rx="6"/>
+      <rect x="240" y="160" width="220" height="56" rx="6"/>
+      <rect x="665" y="160" width="200" height="56" rx="6"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="95" y="193">client</text>
+      <text x="350" y="184" font-family="ui-monospace, Menlo, monospace" font-size="12">server + session</text>
+      <text x="350" y="203" fill="#57606a" font-size="12">event loop thread</text>
+      <text x="765" y="184" font-family="ui-monospace, Menlo, monospace" font-size="12">RequestRouter</text>
+      <text x="765" y="203" fill="#57606a" font-size="12">longest-prefix match</text>
+    </g>
+    <g stroke="#57606a" stroke-width="1.4">
+      <line x1="172" y1="188" x2="238" y2="188" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+      <line x1="460" y1="188" x2="663" y2="188" marker-end="url(#arrow)"/>
+    </g>
+    <g text-anchor="middle" fill="#57606a" font-size="12">
+      <text x="205" y="180">HTTP</text>
+      <text x="562" y="180">std::async request thread</text>
+    </g>
+
+    <!-- Fan-out bus to handlers -->
+    <g stroke="#57606a" stroke-width="1.4" fill="none">
+      <line x1="765" y1="216" x2="765" y2="256"/>
+      <line x1="82.5" y1="256" x2="817.5" y2="256"/>
+    </g>
+    <g stroke="#57606a" stroke-width="1.4" marker-end="url(#arrow)">
+      <line x1="82.5" y1="256" x2="82.5" y2="294"/>
+      <line x1="229.5" y1="256" x2="229.5" y2="294"/>
+      <line x1="376.5" y1="256" x2="376.5" y2="294"/>
+      <line x1="523.5" y1="256" x2="523.5" y2="294"/>
+      <line x1="670.5" y1="256" x2="670.5" y2="294"/>
+      <line x1="817.5" y1="256" x2="817.5" y2="294"/>
+    </g>
+
+    <!-- Handlers -->
+    <g fill="#f6f8fa" stroke="#57606a" stroke-width="1.2">
+      <rect x="20" y="296" width="125" height="40" rx="6"/>
+      <rect x="167" y="296" width="125" height="40" rx="6"/>
+      <rect x="314" y="296" width="125" height="40" rx="6"/>
+      <rect x="461" y="296" width="125" height="40" rx="6"/>
+      <rect x="608" y="296" width="125" height="40" rx="6" fill="#fff8c5" stroke="#9a6700"/>
+      <rect x="755" y="296" width="125" height="40" rx="6"/>
+    </g>
+    <g text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12">
+      <text x="82.5" y="321">echo</text>
+      <text x="229.5" y="321">static</text>
+      <text x="376.5" y="321">crud</text>
+      <text x="523.5" y="321">health</text>
+      <text x="670.5" y="321">caching_proxy</text>
+      <text x="817.5" y="321">not_found</text>
+    </g>
+
+    <!-- Resources -->
+    <g stroke="#57606a" stroke-width="1.4" marker-end="url(#arrow)">
+      <line x1="229.5" y1="336" x2="229.5" y2="394"/>
+      <line x1="376.5" y1="336" x2="376.5" y2="394"/>
+      <line x1="650" y1="336" x2="605" y2="394"/>
+      <line x1="691" y1="336" x2="745" y2="394"/>
+    </g>
+    <g fill="#57606a" font-size="12">
+      <text x="237" y="370">reads</text>
+      <text x="384" y="370">reads / writes</text>
+      <text x="618" y="362" text-anchor="end">get / put</text>
+      <text x="726" y="370">GET on miss</text>
+    </g>
+    <g fill="none" stroke="#57606a" stroke-width="1.2" stroke-dasharray="5 4">
+      <rect x="169.5" y="396" width="120" height="40" rx="18"/>
+      <rect x="316.5" y="396" width="120" height="40" rx="18"/>
+      <rect x="540" y="396" width="130" height="40" rx="18"/>
+      <rect x="700" y="396" width="130" height="40" rx="18"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="229.5" y="421">www/ files</text>
+      <text x="376.5" y="421">data_path files</text>
+      <text x="605" y="421">LRU cache (RAM)</text>
+      <text x="765" y="421">origin server</text>
+    </g>
+  </g>
+</svg>

@@ -40,7 +40,7 @@ docker run --rm -v "$PWD":/project:ro git-good:base bash -c \
 - `file_crud_store_test` and `fake_crud_store_test` cover the storage layer.
 - `crud_handler_test` runs `CrudHandler` against `FakeCrudStore`, so it never
   touches the disk. It covers each operation and the error responses listed
-  in the root README.
+  in [docs/reference.md](../docs/reference.md#crud-api).
 - `crud_integration_test.sh` starts the built `webserver` with a `crud`
   location at `/api` and a temporary `data_path`. It creates a record, reads
   it back and checks the JSON, deletes it, and checks that it now returns 404

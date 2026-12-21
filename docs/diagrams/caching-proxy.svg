@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 560" role="img" aria-label="Caching proxy decision path: reject credentials with 403, serve fresh cache hits, return 503 above max_inflight, map origin timeouts and errors to 504 or 502, otherwise store cacheable responses and return the origin response as a miss.">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <rect width="760" height="560" rx="12" fill="#ffffff"/>
+  <g font-family="-apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#1f2328">
+
+    <!-- Entry -->
+    <rect x="150" y="16" width="160" height="34" rx="17" fill="#ddf4ff" stroke="#0969da" stroke-width="1.2"/>
+    <text x="230" y="38" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12">GET /proxy/…</text>
+
+    <!-- Decisions (left column) -->
+    <g fill="#f6f8fa" stroke="#57606a" stroke-width="1.2">
+      <rect x="100" y="80" width="260" height="44" rx="6"/>
+      <rect x="100" y="160" width="260" height="44" rx="6"/>
+      <rect x="100" y="240" width="260" height="44" rx="6"/>
+      <rect x="100" y="320" width="260" height="44" rx="6"/>
+      <rect x="100" y="400" width="260" height="44" rx="6"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="230" y="107">Cookie or Authorization header?</text>
+      <text x="230" y="187">Fresh entry in cache?</text>
+      <text x="230" y="267">Fewer than max_inflight fetches?</text>
+      <text x="230" y="347">Fetch origin (one deadline)</text>
+      <text x="230" y="427">Response cacheable and fresh?</text>
+    </g>
+
+    <!-- Vertical flow -->
+    <g stroke="#57606a" stroke-width="1.4" marker-end="url(#arrow)">
+      <line x1="230" y1="50" x2="230" y2="78"/>
+      <line x1="230" y1="124" x2="230" y2="158"/>
+      <line x1="230" y1="204" x2="230" y2="238"/>
+      <line x1="230" y1="284" x2="230" y2="318"/>
+      <line x1="230" y1="364" x2="230" y2="398"/>
+      <line x1="230" y1="444" x2="230" y2="488"/>
+    </g>
+    <g fill="#57606a" font-size="12">
+      <text x="240" y="146">no</text>
+      <text x="240" y="226">no</text>
+      <text x="240" y="306">yes</text>
+      <text x="240" y="386">got response</text>
+      <text x="240" y="470">no</text>
+    </g>
+
+    <!-- Side exits -->
+    <g stroke="#57606a" stroke-width="1.4" marker-end="url(#arrow)">
+      <line x1="360" y1="102" x2="458" y2="102"/>
+      <line x1="360" y1="182" x2="458" y2="182"/>
+      <line x1="360" y1="262" x2="458" y2="262"/>
+      <line x1="360" y1="342" x2="458" y2="342"/>
+      <line x1="360" y1="422" x2="458" y2="422"/>
+    </g>
+    <g fill="#57606a" font-size="12" text-anchor="middle">
+      <text x="409" y="94">yes</text>
+      <text x="409" y="174">yes</text>
+      <text x="409" y="254">no</text>
+      <text x="409" y="334">timeout / error</text>
+      <text x="409" y="414">yes</text>
+    </g>
+
+    <!-- Outcomes (right column) -->
+    <g stroke-width="1.2">
+      <rect x="460" y="80" width="270" height="44" rx="6" fill="#ffebe9" stroke="#cf222e"/>
+      <rect x="460" y="160" width="270" height="44" rx="6" fill="#dafbe1" stroke="#1a7f37"/>
+      <rect x="460" y="240" width="270" height="44" rx="6" fill="#ffebe9" stroke="#cf222e"/>
+      <rect x="460" y="320" width="270" height="44" rx="6" fill="#ffebe9" stroke="#cf222e"/>
+      <rect x="460" y="400" width="270" height="44" rx="6" fill="#f6f8fa" stroke="#57606a"/>
+    </g>
+    <g text-anchor="middle">
+      <text x="595" y="107">403 · REJECTED</text>
+      <text x="595" y="187">200 · HIT, with Age header</text>
+      <text x="595" y="267">503 · OVERLOADED</text>
+      <text x="595" y="347">504 / 502 · ERROR</text>
+      <text x="595" y="427">Store in LRU cache</text>
+    </g>
+
+    <!-- Store rejoins the miss path -->
+    <polyline points="595,444 595,512 362,512" fill="none" stroke="#57606a" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+    <!-- Final -->
+    <rect x="100" y="490" width="260" height="44" rx="6" fill="#dafbe1" stroke="#1a7f37" stroke-width="1.2"/>
+    <text x="230" y="517" text-anchor="middle">Return origin response · MISS</text>
+  </g>
+</svg>
